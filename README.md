@@ -1,7 +1,7 @@
 # Samsung Smart Manager CN for One UI 9
 
 📌 **Module:** Samsung Smart Manager CN v1.1  
-👤 **Author:** `@YOUR_GITHUB_USERNAME` (replace this placeholder before publishing)  
+👤 **Author:** `MR.Moslem`
 📱 **Tested On:** Samsung Galaxy S25 Ultra (SM-S938B) | One UI 9 | Android version not independently confirmed  
 ⚙️ **Requirements:** Magisk or KernelSU with module support  
 🤖 **AI Usage:** AI was used to help write/review the installer and uninstaller scripts and prepare the documentation. The APKs, permission XMLs, and ODEX/VDEX files are supplied firmware files, not AI-generated.  

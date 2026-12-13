@@ -1,55 +1,25 @@
-# Building from the repository
+# Building
 
-## Requirements
+Requirements: POSIX shell, `unzip`, `zip`, `sha256sum`, `find`, `sort`, `sed`.
 
-- A Linux, macOS, or Windows environment with a ZIP utility.
-- The complete module source tree, including `module.prop`, `customize.sh`, `uninstall.sh`, `system/`, and `backup/`.
-- The firmware-derived payload files already included in the source tree.
+Inputs:
 
-No external download is required to assemble the module if the complete payload is present in the repository.
+1. This repository.
+2. The firmware payload archive `system.zip` (CHC firmware files; Samsung proprietary, not in this repository).
+   `payload.sha256` lists the ten files that are used and their expected SHA-256. The build stops if any differs.
 
-## Expected source tree
-
-```text
-SmartManager_CN/
-├── module.prop
-├── customize.sh
-├── uninstall.sh
-├── system/
-│   ├── app/
-│   ├── etc/permissions/
-│   └── priv-app/
-└── backup/
-    └── README.txt
+```
+sh tools/build.sh /path/to/system.zip dist
+sh tools/verify.sh dist/SmartManager_CN_OneUI9_v1.2.0.zip
 ```
 
-The `system/` tree must contain all APK, XML, ODEX, VDEX, and `.replace` files from the released module. Preserve their relative paths.
+Output: `dist/SmartManager_CN_OneUI9_v<version>.zip` and a `.sha256` file.
 
-## Build
+Properties of the build:
 
-Run from the directory containing `module.prop`:
+- Deterministic: fixed timestamps, sorted file order, no extra attributes. Two builds give identical bytes (tested).
+- Only the files listed in `payload.sha256` are taken from `system.zip`. `Firewall/*` is never copied.
+- The build fails if the staged tree contains `.replace`, `.remove`, a `backup` directory, a Firewall directory or any empty directory.
+- `priv-app/Firewall` and `system/etc/floating_feature.xml` do not exist in the ZIP; the installer creates them on the device.
 
-```sh
-zip -r9 ../SmartManager_CN_OneUI9_v1.1.zip . \
-  -x '*.git*' '*.DS_Store' 'README.md' 'BUILDING.md' 'CHANGELOG.md' 'TESTING.md'
-```
-
-The ZIP root must contain `module.prop`, `customize.sh`, `uninstall.sh`, `system/`, and `backup/` directly. Do not place the module contents inside an extra enclosing directory.
-
-## Validate the archive
-
-```sh
-unzip -t ../SmartManager_CN_OneUI9_v1.1.zip
-unzip -l ../SmartManager_CN_OneUI9_v1.1.zip
-```
-
-Check that the required files exist:
-
-```sh
-unzip -l ../SmartManager_CN_OneUI9_v1.1.zip | grep -E \
-'module.prop|customize.sh|uninstall.sh|SmartManagerCN.apk|Firewall.apk|AppLock.apk|SmartManager_v6_DeviceSecurity_CN.apk'
-```
-
-## Important binary provenance note
-
-This build process packages the supplied APK, XML, ODEX, and VDEX files; it does not compile those Samsung components. They are firmware-derived binary artifacts. The shell scripts are inspectable source, but the proprietary firmware binaries are not independently buildable from this repository.
+Bumping the version: edit `module/module.prop` (`version`, `versionCode`) and `CHANGELOG.md`.

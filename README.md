@@ -142,7 +142,4 @@ The scripts, tests and documentation of this release were written with the help 
 assistant (Claude, by Anthropic), which also analysed the supplied logs and APK manifests.
 It had no access to a device and ran no code on one. The author is responsible for the release.
 
-## Links
 
-- Download: _(add release URL after publishing)_
-- Source: _(add repository URL after publishing)_

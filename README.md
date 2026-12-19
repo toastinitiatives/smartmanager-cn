@@ -11,7 +11,7 @@
 | Tested | v1.1 was tested by the author on an S25 Ultra (author's report; see Known Issues). **v1.3.0 has not been tested on a device by whoever prepared this release.** Host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
-| Download / Source | Releases: _(add URL)_. Source: https://github.com/toastinitiatives/smartmanager-cn |
+| Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
 
 ## What it installs (all systemless)
 

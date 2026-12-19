@@ -132,7 +132,7 @@ adb pull /data/local/tmp/<archive printed above>.tar.gz
 
 ## Sources and licensing
 
-- Scripts, configuration and documentation in this repository: written for this project. **No licence has been chosen yet.** Add one before publishing.
+- Scripts, configuration and documentation in this repository: written for this project.
 - `*.apk`, `*.odex`, `*.vdex` and the five permission XMLs are **proprietary, firmware-derived inputs from Samsung CHC firmware**. The patched `Firewall.apk` is a **modified Samsung binary** supplied by the author. None of these are source code and none are stored in this repository; see [BUILDING.md](BUILDING.md), `payload.sha256` and `firewall.sha256`.
 - `module/META-INF/com/google/android/update-binary` is Magisk's `module_installer.sh` (topjohnwu/Magisk, `scripts/module_installer.sh`, GPL-3.0), SHA-256 `bcf4b1d9913f3af17755569c853e0b5a75b8005f6a18eb3f86dadcc0e968c29d`.
 

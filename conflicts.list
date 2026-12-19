@@ -1,0 +1,24 @@
+# Stock directories (relative to /system) that must not coexist with the CHC payload.
+#
+# At install time customize.sh checks each entry against the running device:
+#   * entry does not exist on the device          -> ignored
+#   * entry exists and the module does NOT ship it -> the whole stock entry is hidden
+#                                                     with a whiteout (character device 0:0)
+#   * entry exists and the module ships the same
+#     directory                                    -> every stock child the module does not
+#                                                     provide is hidden individually, so old
+#                                                     and new payloads are never merged
+#
+# PROVENANCE: the first six entries are the directories the previous module masked with
+# .replace. They have NOT been cross-checked against the original TWRP installer
+# (android(1).zip was not supplied). Edit this list if that installer removes other paths.
+app/SmartManager_v6_DeviceSecurity
+priv-app/SmartManager_v6_DeviceSecurity
+priv-app/SmartManager_v5
+priv-app/SAppLock
+priv-app/SmartManager_v6_DeviceSecurity_CN
+app/SmartManager_v6_DeviceSecurity_CN
+# Directories the module ships: hide leftover stock children (for example an old oat/).
+app/AppLock
+priv-app/SmartManagerCN
+priv-app/Firewall

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The original Firewall.apk was signed with Samsung's platform certificate, which Android exempts
+  from hidden-API blocking. The patched build is signed with a different certificate, so without
+  this entry ART denies it the hidden APIs it links against (NoSuchMethodError at run time).
+  Only applies to a system app (the patched Firewall lives in priv-app).
+-->
+<config>
+    <hidden-api-whitelisted-app package="com.sec.android.app.firewall" />
+</config>

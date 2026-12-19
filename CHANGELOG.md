@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0
+- Added a hidden-API allowlist entry (`system/etc/sysconfig/...`) for the patched Firewall, which no longer has Samsung's platform certificate.
+- Added `live_apply.sh` for temporary-root setups without reboot: `status`, `compile` (ART), `restart --yes` (framework restart so PackageManager scans the module).
+- Installer prints a note for no-reboot setups; the allowlist file is part of the required payload.
+- Tests extended (57 checks); `verify.sh` checks the allowlist.
+
+## 1.3.0
+- Firewall is now included: the author's patched `Firewall.apk` (same package and version as the original, re-signed with a different certificate). No ODEX/VDEX is shipped for it; the original ones belong to the unpatched dex files.
+- Installer requires `Firewall.apk` and aborts if the Firewall package contains `oat/`.
+- Build takes the patched APK as a second input and verifies it against `firewall.sha256`.
+- Tests extended (47 checks).
+
 ## 1.2.0
 - Removed all backup functionality (no `backup/`, no copy of `floating_feature.xml`, no restore logic).
 - Removed every `.replace` marker and the marker-only directories. Stock conflicts are now hidden with install-time whiteouts (character device 0:0), driven by `conflicts.list`.

@@ -20,11 +20,7 @@ MFR=$(getprop ro.product.manufacturer | tr '[:upper:]' '[:lower:]')
 [ "$ARCH" = arm64 ] || abort "! arm64 only (found: $ARCH). The bundled ODEX/VDEX files are arm64."
 # AppLock.apk declares minSdkVersion 37 in its manifest.
 [ "$API" -ge 37 ] 2>/dev/null || abort "! Android API 37+ required (AppLock minSdk 37). Found API: $API"
-MODEL=$(getprop ro.product.model)
-case "$MODEL" in
-  SM-S938*) ui_print "- Target device: $MODEL" ;;
-  *) ui_print "! WARNING: $MODEL is not the target device (SM-S938B). Unverified." ;;
-esac
+ui_print "- Device: $(getprop ro.product.model), Android API $API"
 
 if [ "$KSU" = true ] || [ "$APATCH" = true ]; then
   ui_print "- Root manager: KernelSU/APatch. Files are mounted by your mount"
@@ -93,8 +89,29 @@ if [ -f "$MODPATH/conflicts.list" ]; then
     ( shadow "$line" ) || abort "! Could not hide stock entry: /system/$line"
   done < "$MODPATH/conflicts.list"
 fi
+
+# Device-independent discovery: ask PackageManager where the stock copies of the replaced apps live,
+# instead of relying on directory names that differ between Samsung models.
+if [ -f "$MODPATH/packages.list" ] && command -v pm >/dev/null 2>&1; then
+  ui_print "- Looking up stock Smart Manager packages ..."
+  while IFS= read -r pkg; do
+    case "$pkg" in ''|'#'*) continue ;; esac
+    path=$(pm path "$pkg" 2>/dev/null | sed -n '1s/^package://p')
+    case "$path" in
+      '')
+        ui_print "  not installed: $pkg" ;;
+      /system/app/*/*|/system/priv-app/*/*)
+        rel=$(echo "${path#/system/}" | cut -d/ -f1,2)
+        ( shadow "$rel" ) || abort "! Could not hide stock entry: /system/$rel"
+        ui_print "  $pkg -> /system/$rel" ;;
+      *)
+        ui_print "! $pkg is at $path"
+        ui_print "  (not under /system/app or /system/priv-app, so it was NOT hidden)" ;;
+    esac
+  done < "$MODPATH/packages.list"
+fi
 WHITEOUTS=$(find "$MODPATH/system" -type c 2>/dev/null | wc -l)
-ui_print "- Stock conflicts hidden: $WHITEOUTS"
+ui_print "- Stock directories hidden: $WHITEOUTS"
 
 # ---------------------------------------------------------------- floating_feature.xml
 . "$MODPATH/lib/floating_feature.sh"

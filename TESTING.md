@@ -1,6 +1,6 @@
 # Testing
 
-## Done (host simulation, `tests/run_tests.sh`, 57 checks)
+## Done (host simulation, `tests/run_tests.sh`, 69 checks)
 
 Run with busybox `ash` on a Linux host. The real `customize.sh`, `post-fs-data.sh` and
 `lib/floating_feature.sh` were executed against a **synthetic** firmware tree and a
@@ -13,6 +13,7 @@ Run with busybox `ash` on a Linux host. The real `customize.sh`, `post-fs-data.s
 - Firewall: the shipped APK is not hidden, stale stock children (`oat/`) are. A wrong APK is rejected by the build (hash).
 - Boot script: generates when stock is visible, leaves files alone under an active overlay, always exits 0.
 - Static: `shellcheck`, `dash -n`, `busybox sh -n`, `xmllint` on the permission XMLs, ZIP integrity, SHA-256 of payload, no `.replace`/`.remove`/backup, Firewall holds only `Firewall.apk`, no empty dirs.
+- Package discovery with a stubbed `pm`: stock apps in unusual directories hidden, `/data/app` and other-partition paths warned about and left alone, re-install over a mounted module keeps shipped files and hides stale ones, any Samsung model installs.
 - `live_apply.sh` with stubbed `pm`/`cmd`/`setprop`: status verdicts, compile success/failure reporting, restart refused without `--yes` or without a mount.
 - Reproducible build: two builds identical.
 

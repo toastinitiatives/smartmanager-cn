@@ -131,6 +131,14 @@ permission requested by a `priv-app` but missing from the allowlist can fail the
 Not verified: that the `SettingsFragment` NullPointerException is gone (the app was not run), and
 how PackageManager treats the changed signature against any earlier package record.
 
+## Report: SM-A366B (installer screenshot only)
+
+A user installed v1.4.0 on an SM-A366B with KernelSU and NoMount. The screenshot shows a successful install, API check passed, and
+`Stock conflicts hidden: 0`. No logs were supplied, so the failure itself is unknown. What the screenshot establishes: the v1.4.0 installer
+found none of its fixed stock directory names on that device, which means either the stock apps use other names or are absent.
+It does not show whether the stock Smart Manager was still active, or whether the framework was restarted. v1.5.0 resolves stock packages by
+package name and prints each result, and `live_apply.sh status` reports leftover stock packages.
+
 ## Archives 3 and 4: `crash_now_1.txt`, `crash_now__2_.txt` (sent by a third party)
 
 | Item | Value |

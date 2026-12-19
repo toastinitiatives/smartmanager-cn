@@ -1,0 +1,10 @@
+# Packages whose stock copy must not coexist with this module. At install time customize.sh
+# asks PackageManager (pm path) where each one lives and hides that directory under /system.
+# Same-name packages that this module ships itself are handled by the merge logic (stale stock
+# children such as oat/ are hidden, shipped files win).
+com.samsung.android.lool
+com.samsung.android.sm.devicesecurity
+com.samsung.android.sm.devicesecurity.tcm
+com.samsung.android.sm_cn
+com.samsung.android.applock
+com.sec.android.app.firewall

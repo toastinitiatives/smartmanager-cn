@@ -1,4 +1,5 @@
-# Stock directories (relative to /system) that must not coexist with the CHC payload.
+# Fallback list of stock directories (relative to /system) that must not coexist with the CHC payload.
+# packages.list is the primary, device-independent mechanism; this list only adds known directory names.
 #
 # At install time customize.sh checks each entry against the running device:
 #   * entry does not exist on the device          -> ignored

@@ -58,10 +58,19 @@ BOOTMODE=true; API=${T_API:-37}; ARCH=${T_ARCH:-arm64}
 echo INSTALL_DONE
 EOF
 
+mkdir -p "$T/shim"
+cat > "$T/shim/pm" <<'SHIM'
+#!/bin/sh
+# usage: pm path <pkg>; reads "pkg /path/to.apk" lines from $T_PM_MAP
+[ "$1" = path ] && [ -f "$T_PM_MAP" ] && grep "^$2 " "$T_PM_MAP" | head -1 | sed 's|^[^ ]* |package:|'
+exit 0
+SHIM
+chmod +x "$T/shim/pm"
+
 install_sim() {   # $1 = scenario dir name (stock tree must already exist at $T/$1/stock)
   d="$T/$1"; rm -rf "$d/mod"; mkdir -p "$d/mod"
   unzip -q "$ZIP" -d "$d/mod"
-  MODPATH="$d/mod" STOCK_ROOT="$d/stock" $BB "$T/harness.sh" > "$d/out.txt" 2>&1
+  PATH="$T/shim:$PATH" MODPATH="$d/mod" STOCK_ROOT="$d/stock" $BB "$T/harness.sh" > "$d/out.txt" 2>&1
   echo $?
 }
 snap() { ( cd "$1" && find . | LC_ALL=C sort | while read -r f; do stat -c '%n %F %s' "$f"; done | sha256sum ); }
@@ -114,8 +123,9 @@ d="$T/B8"; mkdir -p "$d/stock" "$d/mod"; mk_stock "$d/stock"; unzip -q "$ZIP" -d
 MODPATH="$d/mod" STOCK_ROOT="$d/stock" $BB "$T/harness.sh" > "$d/out.txt" 2>&1; rc=$?
 check "missing Firewall.apk aborts" [ "$rc" = 1 ]
 mkdir -p "$T/B6"; mk_stock "$T/B6/stock"
-rc=$(T_MODEL=SM-X730 install_sim B6); check "other Samsung model: warns, continues" [ "$rc" = 0 ]
-check "other-model warning printed" grep -q 'not the target device' "$T/B6/out.txt"
+rc=$(T_MODEL=SM-A366B install_sim B6); check "any Samsung model installs (SM-A366B)" [ "$rc" = 0 ]
+check "no 'target device' warning for other models" sh -c "! grep -qi 'not the target' '$T/B6/out.txt'"
+check "model is printed as information" grep -q 'Device: SM-A366B' "$T/B6/out.txt"
 
 echo "== C. device without any stock conflicts"
 mkdir -p "$T/C/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/C/stock/etc/"
@@ -192,6 +202,34 @@ live restart --yes >"$G/o8" 2>&1; rc=$?
 check "restart --yes: setprop ctl.restart zygote" sh -c "[ $rc = 0 ] && grep -q 'setprop ctl.restart zygote' '$G/log'"
 rm "$G/sys/priv-app/Firewall/Firewall.apk"; : > "$G/log"; live restart --yes >"$G/o9" 2>&1; rc=$?
 check "restart refused when mount inactive" sh -c "[ $rc = 1 ] && [ ! -s '$G/log' ]"
+
+G_REGISTERED="com.sec.android.app.firewall com.samsung.android.lool" live status >"$G/o10" 2>&1; rc=$?
+check "status: stock Smart Manager still active -> rc 1 + STILL ACTIVE" sh -c "[ $rc = 1 ] && grep -q 'STILL ACTIVE  com.samsung.android.lool' '$G/o10'"
+
+echo "== H. package-based discovery (pm path), device-independent"
+H="$T/H"; mkdir -p "$H/stock/etc" "$H/stock/priv-app/Odd_SmartMgr/oat" "$H/stock/app/Odd_DevSec" "$H/stock/priv-app/SmartManagerCN/oat" "$H/stock/app/UpdatedViaStore"
+cp "$T/A/stock/etc/floating_feature.xml" "$H/stock/etc/"
+: > "$H/stock/priv-app/Odd_SmartMgr/lool.apk"; : > "$H/stock/app/Odd_DevSec/ds.apk"
+: > "$H/stock/priv-app/SmartManagerCN/SmartManagerCN.apk"; : > "$H/stock/priv-app/SmartManagerCN/stale.txt"
+cat > "$H/map" <<'MAP'
+com.samsung.android.lool /system/priv-app/Odd_SmartMgr/lool.apk
+com.samsung.android.sm.devicesecurity /system/app/Odd_DevSec/ds.apk
+com.samsung.android.sm_cn /system/priv-app/SmartManagerCN/SmartManagerCN.apk
+com.samsung.android.applock /data/app/~~abc/com.samsung.android.applock-xyz/base.apk
+com.sec.android.app.firewall /product/priv-app/Firewall/Firewall.apk
+MAP
+rc=$(T_PM_MAP="$H/map" install_sim H); M="$H/mod"
+check "installs" [ "$rc" = 0 ]
+check "stock Smart Manager found via pm path (unusual dir name) is hidden" test -c "$M/system/priv-app/Odd_SmartMgr"
+check "stock DeviceSecurity found via pm path is hidden" test -c "$M/system/app/Odd_DevSec"
+check "re-install over mounted module: shipped APK kept" test -f "$M/system/priv-app/SmartManagerCN/SmartManagerCN.apk"
+check "re-install over mounted module: stale leftover hidden" test -c "$M/system/priv-app/SmartManagerCN/stale.txt"
+check "store-updated app (/data/app) is not whited out" test ! -e "$M/system/app/UpdatedViaStore"
+check "/data/app path produces a visible warning" grep -q 'applock is at /data/app' "$H/out.txt"
+check "non-/system partition path produces a warning, nothing hidden" sh -c "grep -q 'firewall is at /product' '$H/out.txt' && [ ! -e '$M/system/product' ]"
+check "unlisted package is ignored" sh -c "! grep -q 'Settings' '$H/out.txt'"
+mkdir -p "$T/H2/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/H2/stock/etc/"
+rc=$(install_sim H2); check "pm returns nothing at all: installs, no crash" [ "$rc" = 0 ]
 
 echo "== F. reproducible build"
 R2="$T/rebuild"; sh "$REPO/tools/build.sh" "$PAYLOAD_ZIP" "$FIREWALL_APK" "$R2" >/dev/null 2>&1

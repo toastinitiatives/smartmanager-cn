@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | Module | Samsung Smart Manager CN (One UI 9), id `smartmanager_cn_oneui9` |
-| Version | 1.4.0 (versionCode 5) |
+| Version | 1.5.0 (versionCode 6) |
 | Author | `MR.Moslem` |
-| Target device | Samsung Galaxy S25 Ultra (SM-S938B) |
+| Target devices | Samsung devices running One UI 9 (Android API 37+). Developed and tested on the Galaxy S25 Ultra (SM-S938B); other models are intended to work but are not verified |
 | One UI / Android | One UI 9, API level 37 (from the device report in the supplied logs). Android version string and firmware build **not independently confirmed** |
 | Requirements | Magisk, or KernelSU/APatch with a mount metamodule (Hybrid Mount or NoMount). See below |
-| Tested | v1.1 was tested by the author on an S25 Ultra (author's report; see Known Issues). **v1.4.0 has been tested on a device by whoever prepared this release.** Host simulation only, see [TESTING.md](TESTING.md) |
+| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
 | Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
@@ -39,7 +39,7 @@
 1. Flash the ZIP from the root manager app (not from recovery).
 2. Read the installer output: it lists every stock directory it hid.
 3. Optional, **before rebooting**: enable debug logging (below).
-4. Reboot.
+4. Reboot. With a temporary root that cannot reboot, see "Temporary root / no reboot" below.
 
 ## Firewall (patched build)
 
@@ -77,11 +77,32 @@ real reboot the module is not mounted, so the apps vanish again; the compiled fi
 Installing the patched APK with `pm install` instead creates a normal user app: no privileged permissions and hidden
 APIs blocked, so it is not a substitute.
 
-## Not supported: other devices and firmware
+## Other Samsung models and firmware
 
-The module refuses Android API below 37 and non-arm64/non-Samsung devices, and warns on other models. A set of logs from a
-Galaxy S22 (Android 16) showed what happens when the CN APK is installed as a normal app instead: see
+The module is meant for any Samsung device on One UI 9. The installer only refuses non-Samsung, non-arm64 devices and Android API below 37
+(AppLock needs API 37); it prints the model for information and does not block other models.
+
+Directory names of the stock apps differ between models, so since 1.5.0 the installer asks PackageManager (`pm path`) where the stock
+Smart Manager, DeviceSecurity, AppLock and Firewall packages live and hides exactly those directories (`packages.list`).
+Every package it looks up is printed in the installer output. If a stock package sits outside `/system/app` or `/system/priv-app`
+(for example in `/product`), the installer says so and does **not** hide it.
+
+What no module can change: the CHC apps were built for a specific Samsung framework. If a model's firmware lacks a Samsung API they call,
+the app can still crash. A set of logs from a Galaxy S22 (Android 16, user-installed APK) showed that kind of failure: see
 [docs/CRASH_ANALYSIS.md](docs/CRASH_ANALYSIS.md).
+
+## Reporting a problem on another device
+
+Please send (as root, after the first full start with the module active):
+
+```
+adb shell getprop ro.product.model ; adb shell getprop ro.build.fingerprint
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh status'
+adb shell pm path com.samsung.android.lool com.samsung.android.sm.devicesecurity com.samsung.android.applock
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/collect_logs.sh'
+```
+
+plus a photo/text of the installer output (the lines starting with "- Looking up stock Smart Manager packages").
 
 ## How stock apps are hidden (no `.replace`)
 
@@ -124,9 +145,10 @@ adb pull /data/local/tmp/<archive printed above>.tar.gz
 ## Known issues
 
 - The original `Firewall.apk` crashed with a NullPointerException in `SettingsFragment` ([crash analysis](docs/CRASH_ANALYSIS.md)). The patched replacement is untested by the preparer and uses a non-Samsung signature (see Firewall above).
+- Reported not working on an SM-A366B (KernelSU + NoMount, "Stock conflicts hidden: 0" in the v1.4.0 installer output). Exact symptom and logs not yet seen. Possible causes, none confirmed: no reboot/framework restart after install, a stock Smart Manager still active because its directory name was not in the fixed list (addressed in 1.5.0), or a Samsung API missing on that firmware.
 - `conflicts.list` is inherited from the previous module, not from the original TWRP script (not supplied).
 - The cause of the earlier "laggy, then reboot" boot is **unknown**; neither log contains that boot.
-- One supplied crash log comes from a Galaxy Tab (SM-X730), not the target phone.
+- One supplied crash log comes from a Galaxy Tab (SM-X730) and one from a Galaxy S22, not the S25 Ultra.
 - After an OTA, if the overlay hides the stock `floating_feature.xml`, the generated copy may be stale; the log then warns. Disable the module, reboot once, re-enable.
 - Hiding the stock Smart Manager changes what Settings and Device Care talk to. Stock apps the framework still needs could cause problems; this is the project's design, not something the preparer could test.
 

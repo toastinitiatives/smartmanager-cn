@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+- The module is now documented and behaves as universal for Samsung One UI 9 devices: the "not the target device" warning is gone; the model is printed as information only.
+- Stock apps are found through PackageManager (`pm path`, list in `packages.list`) instead of fixed directory names, so unusual directory names on other models are handled. Packages outside `/system/app` / `/system/priv-app` are reported, not hidden. `conflicts.list` stays as a fallback.
+- `live_apply.sh status` reports stock Smart Manager / DeviceSecurity packages that are still active.
+- Tests extended (69 checks), including package discovery and any-model install.
+
 ## 1.4.0
 - Added a hidden-API allowlist entry (`system/etc/sysconfig/...`) for the patched Firewall, which no longer has Samsung's platform certificate.
 - Added `live_apply.sh` for temporary-root setups without reboot: `status`, `compile` (ART), `restart --yes` (framework restart so PackageManager scans the module).

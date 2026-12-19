@@ -34,6 +34,16 @@ cmd_status() {
     if pm_registered "$p"; then echo "  registered      $p  $(pm path "$p" | head -1)"
     else echo "  NOT registered  $p"; fi
   done
+  echo "== stock packages that should NOT be active"
+  stock_left=0
+  for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
+    if pm_registered "$p"; then
+      echo "  STILL ACTIVE  $p  $(pm path "$p" | head -1)"
+      stock_left=1
+    else
+      echo "  gone          $p"
+    fi
+  done
   if pm_registered "$FW"; then
     echo "== Firewall package record"
     dumpsys package "$FW" 2>/dev/null | grep -i -E 'codePath=|versionCode=|privateFlags=|flags=|hidden' | head -12
@@ -49,6 +59,11 @@ cmd_status() {
   if ! pm_registered "$FW"; then
     echo "  The files are visible but PackageManager does not know the Firewall package."
     echo "  It scans /system only when the framework starts: run  sh live_apply.sh restart --yes"
+    return 1
+  fi
+  if [ "$stock_left" = 1 ]; then
+    echo "  Mount active and Firewall registered, but a stock Smart Manager package is still active."
+    echo "  Send this output together with collect_logs.sh."
     return 1
   fi
   echo "  Mount active and Firewall registered. Next: sh live_apply.sh compile"

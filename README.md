@@ -1,14 +1,16 @@
+![Smart Manager CN banner](module/banner.png)
+
 # Samsung Smart Manager CN for One UI 9
 
 | | |
 |---|---|
 | Module | Samsung Smart Manager CN (One UI 9), id `smartmanager_cn_oneui9` |
-| Version | 1.5.1 (versionCode 7) |
+| Version | 1.6.0 (versionCode 8) |
 | Author | `MR.Moslem` |
 | Target devices | Samsung devices running One UI 9 (Android API 37+). Developed and tested on the Galaxy S25 Ultra (SM-S938B); other models are intended to work but are not verified |
 | One UI / Android | One UI 9, API level 37 (from the device report in the supplied logs). Android version string and firmware build **not independently confirmed** |
 | Requirements | Magisk, or KernelSU/APatch with a mount metamodule (Hybrid Mount or NoMount). See below |
-| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0/1.5.1 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
+| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 to v1.6.0 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
 | Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
@@ -40,6 +42,21 @@
 2. Read the installer output: it lists every stock directory it hid.
 3. Optional, **before rebooting**: enable debug logging (below).
 4. Reboot. With a temporary root that cannot reboot, see "Temporary root / no reboot" below.
+
+## Updates
+
+The module declares an update feed (`updateJson` in `module.prop`, pointing at `update.json` on this repository's `main` branch).
+Magisk, KernelSU and APatch managers read it, show an **Update** button on the module card when a newer `versionCode` exists, download the
+ZIP from this repository's GitHub Releases and flash it. Notes:
+
+- It is a notification plus a one-tap download in the manager, not a silent background installer: nothing downloads or runs code without you tapping it.
+  This is deliberate, because a module runs as root.
+- Versions older than 1.6.0 have no update feed. Install 1.6.0 once by hand; later versions are offered automatically.
+- An update still needs a reboot (or `live_apply.sh restart --yes` with temporary root), and it resets the Firewall folder to the shipped patched build.
+- How often a manager checks is decided by the manager (typically when you open its Modules tab).
+- The module banner (`banner.png`) is shown by managers that support it (KernelSU Next, MMRL); other managers ignore it.
+
+Release steps for the maintainer: [RELEASING.md](RELEASING.md).
 
 ## Firewall (patched build)
 

@@ -261,6 +261,24 @@ check "installer reports the count (3)" grep -q 'cache entries removed: 3' "$T/I
 check "shipped APK mtime refreshed (newer than the fixed 2026-01-01 stamp)" sh -c "[ \$(stat -c %Y '$M/system/priv-app/SmartManagerCN/SmartManagerCN.apk') -gt 1767312000 ]"
 rc=$(PM_CACHE_ROOT="$T/nonexistent" install_sim I); check "no cache dir at all: installs fine" [ "$rc" = 0 ]
 
+echo "== J. update.json generator (root-manager updater) and module.prop"
+UJ="$T/update.json"
+sh "$REPO/tools/make_update_json.sh" "$ZIP" "$UJ" >/dev/null 2>&1; rc=$?
+check "generator succeeds on the built ZIP" [ "$rc" = 0 ]
+check "update.json is valid JSON with exactly the 4 standard keys" python3 -c "import json,sys; d=json.load(open('$UJ')); assert sorted(d)==['changelog','version','versionCode','zipUrl'], sorted(d)"
+check "versionCode is an integer equal to module.prop" python3 -c "
+import json,re; d=json.load(open('$UJ')); c=int(re.search(r'^versionCode=(\d+)',open('$REPO/module/module.prop').read(),re.M).group(1)); assert isinstance(d['versionCode'],int) and d['versionCode']==c"
+check "zipUrl points at the release asset named like the ZIP" python3 -c "
+import json,os; d=json.load(open('$UJ')); assert d['zipUrl'].startswith('https://github.com/toastinitiatives/smartmanager-cn/releases/download/v') and d['zipUrl'].endswith('/'+os.path.basename('$ZIP'))"
+check "changelog and updateJson URLs use raw.githubusercontent.com" sh -c "grep -q 'raw.githubusercontent.com/toastinitiatives/smartmanager-cn/main/CHANGELOG.md' '$UJ' && grep -q '^updateJson=https://raw.githubusercontent.com/toastinitiatives/smartmanager-cn/main/update.json\$' '$REPO/module/module.prop'"
+mkdir -p "$T/J" && printf 'id=x\nversion=9.9.9\nversionCode=99\n' > "$T/J/module.prop" && ( cd "$T/J" && zip -q -X bad.zip module.prop )
+sh "$REPO/tools/make_update_json.sh" "$T/J/bad.zip" "$T/J/out.json" >/dev/null 2>&1; rc=$?
+check "generator refuses a ZIP whose version differs from module.prop" sh -c "[ $rc != 0 ] && [ ! -e '$T/J/out.json' ]"
+sh "$REPO/tools/make_update_json.sh" "$T/J/missing.zip" "$T/J/out2.json" >/dev/null 2>&1; rc=$?
+check "generator refuses a missing ZIP" [ "$rc" != 0 ]
+check "banner.png referenced by module.prop is a 1280x640 PNG in the ZIP" sh -c "unzip -p '$ZIP' banner.png | python3 -c \"import sys,io; from PIL import Image; im=Image.open(io.BytesIO(sys.stdin.buffer.read())); assert im.format=='PNG' and im.size==(1280,640)\""
+check "update.json is NOT inside the ZIP" sh -c "! unzip -Z1 '$ZIP' | grep -q '^update.json\$'"
+
 echo "== F. reproducible build"
 R2="$T/rebuild"; sh "$REPO/tools/build.sh" "$PAYLOAD_ZIP" "$FIREWALL_APK" "$R2" >/dev/null 2>&1
 check "second build byte-identical" cmp -s "$ZIP" "$R2/$(basename "$ZIP")"

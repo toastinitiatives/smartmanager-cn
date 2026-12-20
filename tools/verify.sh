@@ -19,7 +19,7 @@ grep -q "hidden-api-whitelisted-app package=\"com.sec.android.app.firewall\"" "$
 [ -z "$(find "$T/system/priv-app/Firewall" -type f -not -name Firewall.apk)" ] || fail "Firewall dir has extra files (oat/?)"
 ( cd "$T" && sed 's|  .*|  system/priv-app/Firewall/Firewall.apk|' "$REPO/firewall.sha256" | sha256sum -c >/dev/null ) || fail "Firewall.apk hash"
 [ -z "$(find "$T" -type d -empty)" ] || fail "empty directory in zip"
-for f in customize.sh post-fs-data.sh service.sh uninstall.sh collect_logs.sh live_apply.sh lib/floating_feature.sh lib/snapshot.sh; do
+for f in customize.sh post-fs-data.sh service.sh uninstall.sh collect_logs.sh live_apply.sh lib/floating_feature.sh lib/snapshot.sh lib/pm_cache.sh; do
   dash -n "$T/$f" || fail "syntax $f"
 done
 for x in "$T"/system/etc/permissions/*.xml "$T"/system/etc/sysconfig/*.xml; do xmllint --noout "$x" || fail "xml $x"; done

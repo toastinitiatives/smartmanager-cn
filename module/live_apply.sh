@@ -3,13 +3,16 @@
 # Scripts such as post-fs-data.sh / service.sh only run at boot, so they never run there.
 #
 #   sh live_apply.sh status                      read-only report
+#   sh live_apply.sh clear-cache                 delete stale PackageManager cache of this module's apps
 #   sh live_apply.sh compile [package ...]       ART-compile registered packages (default: Firewall)
 #   sh live_apply.sh restart --yes               restart the Android framework (zygote)
 #
 # It never mounts anything: mount the module with your metamodule's own live-mount first.
 # Run as root. Exit codes: 0 ok, 1 problem found / action failed, 2 usage or not root.
 
+MODDIR="${MODDIR:-${0%/*}}"
 STOCK_ROOT="${STOCK_ROOT:-/system}"
+EXPECTED_SM_VERSION=18.0.01.5     # SmartManagerCN.apk versionName shipped by this module
 FW=com.sec.android.app.firewall
 ALL="com.samsung.android.sm_cn com.samsung.android.sm.devicesecurity.tcm com.samsung.android.applock $FW"
 MODE="${COMPILE_MODE:-speed}"
@@ -25,6 +28,7 @@ files_visible() {
 }
 
 cmd_status() {
+  apk_diff=0
   echo "== module files visible through the mount"
   for f in $FILES; do
     if [ -e "$STOCK_ROOT/$f" ]; then echo "  yes  $f"; else echo "  NO   $f"; fi
@@ -34,6 +38,20 @@ cmd_status() {
     if pm_registered "$p"; then echo "  registered      $p  $(pm path "$p" | head -1)"
     else echo "  NOT registered  $p"; fi
   done
+  echo "== Smart Manager CN: what PackageManager believes vs what is mounted"
+  pmver=$(dumpsys package com.samsung.android.sm_cn 2>/dev/null | sed -n 's/^ *versionName=//p' | head -1)
+  echo "  PackageManager versionName: ${pmver:-unknown}   (this module ships $EXPECTED_SM_VERSION)"
+  vis="$STOCK_ROOT/priv-app/SmartManagerCN/SmartManagerCN.apk"; own="$MODDIR/system/priv-app/SmartManagerCN/SmartManagerCN.apk"
+  if [ -f "$vis" ] && [ -f "$own" ]; then
+    if [ "$(sha256sum "$vis" | cut -d' ' -f1)" = "$(sha256sum "$own" | cut -d' ' -f1)" ]; then
+      echo "  mounted APK is identical to this module's APK"
+    else
+      echo "  mounted APK DIFFERS from this module's APK (another module or a stale mount)"; apk_diff=1
+    fi
+  fi
+  if [ -n "$pmver" ] && [ "$pmver" != "$EXPECTED_SM_VERSION" ]; then
+    echo "  versionName mismatch: stale PackageManager data. Run: clear-cache, then restart --yes"; apk_diff=1
+  fi
   echo "== stock packages that should NOT be active"
   stock_left=0
   for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
@@ -61,6 +79,10 @@ cmd_status() {
     echo "  It scans /system only when the framework starts: run  sh live_apply.sh restart --yes"
     return 1
   fi
+  if [ "$apk_diff" = 1 ]; then
+    echo "  See the Smart Manager CN lines above."
+    return 1
+  fi
   if [ "$stock_left" = 1 ]; then
     echo "  Mount active and Firewall registered, but a stock Smart Manager package is still active."
     echo "  Send this output together with collect_logs.sh."
@@ -68,6 +90,12 @@ cmd_status() {
   fi
   echo "  Mount active and Firewall registered. Next: sh live_apply.sh compile"
   return 0
+}
+
+cmd_clear_cache() {
+  # shellcheck source=lib/pm_cache.sh
+  . "$MODDIR/lib/pm_cache.sh"
+  echo "Removed $(pm_cache_clear) stale PackageManager cache file(s). Run 'restart --yes' so Android re-parses the apps."
 }
 
 cmd_compile() {
@@ -102,7 +130,8 @@ cmd_restart() {
 
 case "$1" in
   status)  cmd_status ;;
+  clear-cache) cmd_clear_cache ;;
   compile) shift; cmd_compile "$@" ;;
   restart) shift; cmd_restart "$@" ;;
-  *) echo "usage: sh live_apply.sh status | compile [package ...] | restart --yes"; exit 2 ;;
+  *) echo "usage: sh live_apply.sh status | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
 esac

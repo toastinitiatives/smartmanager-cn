@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | Module | Samsung Smart Manager CN (One UI 9), id `smartmanager_cn_oneui9` |
-| Version | 1.5.0 (versionCode 6) |
+| Version | 1.5.1 (versionCode 7) |
 | Author | `MR.Moslem` |
 | Target devices | Samsung devices running One UI 9 (Android API 37+). Developed and tested on the Galaxy S25 Ultra (SM-S938B); other models are intended to work but are not verified |
 | One UI / Android | One UI 9, API level 37 (from the device report in the supplied logs). Android version string and firmware build **not independently confirmed** |
 | Requirements | Magisk, or KernelSU/APatch with a mount metamodule (Hybrid Mount or NoMount). See below |
-| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
+| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0/1.5.1 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
 | Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
@@ -90,6 +90,22 @@ Every package it looks up is printed in the installer output. If a stock package
 What no module can change: the CHC apps were built for a specific Samsung framework. If a model's firmware lacks a Samsung API they call,
 the app can still crash. A set of logs from a Galaxy S22 (Android 16, user-installed APK) showed that kind of failure: see
 [docs/CRASH_ANALYSIS.md](docs/CRASH_ANALYSIS.md).
+
+## Troubleshooting: app crashes at start with `ClassNotFoundException` / PackageManager shows an old version
+
+Seen on an SM-A366B: `sm_cn` crashed at start (`Unable to get provider ...DiagMonProvider`, `ClassNotFoundException`) while PackageManager reported
+version 18.0.00.7, although this module ships 18.0.01.5 (which neither declares nor contains that class). Android reuses a saved parse of a system app
+when the APK's modification time is older than the saved entry, so a stale record of a different version at the same path can shadow the new APK.
+Since 1.5.1 the installer refreshes the modification times of the shipped files and removes the saved entries of this module's app directories.
+If you already installed an older version of this module, or any other Smart Manager build, on the same device:
+
+```
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh status'       # compare "PackageManager versionName" with the shipped one
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh clear-cache'
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh restart --yes'   # or simply reboot
+```
+
+This is a hypothesis that fits the log; it is not proven. If `status` shows the versionName matches and the mounted APK is identical to the module's, the cause is elsewhere.
 
 ## Reporting a problem on another device
 

@@ -48,6 +48,12 @@ do
 done
 ui_print "- Payload verified (AppLock, DeviceSecurity CN, SmartManager CN, patched Firewall, permission XMLs)."
 
+# Give every shipped file a fresh modification time. The ZIP carries a fixed date (reproducible build),
+# and Android's package cache treats an APK that is older than its cache entry as unchanged.
+find "$MODPATH/system" -exec touch {} + 2>/dev/null
+. "$MODPATH/lib/pm_cache.sh"
+ui_print "- Stale PackageManager cache entries removed: $(pm_cache_clear)"
+
 # Firewall ships only the patched APK. The original ODEX/VDEX belong to the unpatched dex files
 # and must never sit next to it.
 [ ! -e "$MODPATH/system/priv-app/Firewall/oat" ] || abort "! Firewall package must not contain oat/ (ODEX/VDEX of the unpatched APK)."

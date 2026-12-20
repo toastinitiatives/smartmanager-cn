@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+- Fix (hypothesis, see README troubleshooting): a stale PackageManager parse cache could shadow the shipped APK, because the reproducible ZIP stamps every file with a fixed 2026-01-01 date and Android treats an APK older than its cache entry as unchanged. The installer now refreshes the modification time of all shipped files and removes the saved cache entries of this module's app directories (`lib/pm_cache.sh`).
+- `live_apply.sh`: new `clear-cache` command; `status` compares PackageManager's `versionName` with the shipped one and checks that the mounted APK is identical to the module's.
+- Tests extended (80 checks).
+
 ## 1.5.0
 - The module is now documented and behaves as universal for Samsung One UI 9 devices: the "not the target device" warning is gone; the model is printed as information only.
 - Stock apps are found through PackageManager (`pm path`, list in `packages.list`) instead of fixed directory names, so unusual directory names on other models are handled. Packages outside `/system/app` / `/system/priv-app` are reported, not hidden. `conflicts.list` stays as a fallback.

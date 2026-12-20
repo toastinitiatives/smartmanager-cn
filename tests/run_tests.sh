@@ -178,7 +178,11 @@ cat > "$G/bin/cmd" <<'SHIM'
 #!/bin/sh
 echo "cmd $*" >> "$G_LOG"; echo "${G_COMPILE_OUT:-Success}"
 SHIM
-printf '#!/bin/sh\nexit 0\n' > "$G/bin/dumpsys"
+cat > "$G/bin/dumpsys" <<'SHIM'
+#!/bin/sh
+[ "$1" = package ] && [ "$2" = com.samsung.android.sm_cn ] && [ -n "$G_PM_VERSION" ] && echo "    versionName=$G_PM_VERSION"
+exit 0
+SHIM
 printf '#!/bin/sh\necho "setprop $*" >> "$G_LOG"\n' > "$G/bin/setprop"
 chmod +x "$G/bin/"*
 live() { PATH="$G/bin:$PATH" G_LOG="$G/log" STOCK_ROOT="$G/sys" RESTART_DELAY=0 $BB "$REPO/module/live_apply.sh" "$@"; }
@@ -206,6 +210,21 @@ check "restart refused when mount inactive" sh -c "[ $rc = 1 ] && [ ! -s '$G/log
 G_REGISTERED="com.sec.android.app.firewall com.samsung.android.lool" live status >"$G/o10" 2>&1; rc=$?
 check "status: stock Smart Manager still active -> rc 1 + STILL ACTIVE" sh -c "[ $rc = 1 ] && grep -q 'STILL ACTIVE  com.samsung.android.lool' '$G/o10'"
 
+mkdir -p "$G/sys/priv-app/Firewall"; : > "$G/sys/priv-app/Firewall/Firewall.apk"   # restore fixture removed by the restart test
+G_REGISTERED="com.sec.android.app.firewall" G_PM_VERSION=18.0.00.7 live status >"$G/o11" 2>&1; rc=$?
+check "status: PackageManager versionName != shipped -> flagged, suggests clear-cache" sh -c "[ $rc = 1 ] && grep -q 'versionName mismatch' '$G/o11' && grep -q 'clear-cache' '$G/o11'"
+G_REGISTERED="com.sec.android.app.firewall" G_PM_VERSION=18.0.01.5 live status >"$G/o12" 2>&1; rc=$?
+check "status: matching versionName -> rc 0" [ "$rc" = 0 ]
+mkdir -p "$G/mod/system/priv-app/SmartManagerCN" "$G/sys/priv-app/SmartManagerCN"; echo AAA > "$G/mod/system/priv-app/SmartManagerCN/SmartManagerCN.apk"; echo BBB > "$G/sys/priv-app/SmartManagerCN/SmartManagerCN.apk"
+G_REGISTERED="com.sec.android.app.firewall" MODDIR="$G/mod" live status >"$G/o13" 2>&1; rc=$?
+check "status: mounted APK differs from module APK -> flagged" sh -c "[ $rc = 1 ] && grep -q 'DIFFERS' '$G/o13'"
+cp "$G/mod/system/priv-app/SmartManagerCN/SmartManagerCN.apk" "$G/sys/priv-app/SmartManagerCN/SmartManagerCN.apk"
+G_REGISTERED="com.sec.android.app.firewall" MODDIR="$G/mod" live status >"$G/o14" 2>&1
+check "status: identical APK reported" grep -q 'identical to this module' "$G/o14"
+mkdir -p "$G/cache/abc123"; : > "$G/cache/abc123/SmartManagerCN-0"; : > "$G/cache/abc123/Settings-0"
+PM_CACHE_ROOT="$G/cache/abc123" live clear-cache >"$G/o15" 2>&1; rc=$?
+check "clear-cache: removes only this module's entries" sh -c "[ $rc = 0 ] && [ ! -e '$G/cache/abc123/SmartManagerCN-0' ] && [ -e '$G/cache/abc123/Settings-0' ]"
+
 echo "== H. package-based discovery (pm path), device-independent"
 H="$T/H"; mkdir -p "$H/stock/etc" "$H/stock/priv-app/Odd_SmartMgr/oat" "$H/stock/app/Odd_DevSec" "$H/stock/priv-app/SmartManagerCN/oat" "$H/stock/app/UpdatedViaStore"
 cp "$T/A/stock/etc/floating_feature.xml" "$H/stock/etc/"
@@ -230,6 +249,17 @@ check "non-/system partition path produces a warning, nothing hidden" sh -c "gre
 check "unlisted package is ignored" sh -c "! grep -q 'Settings' '$H/out.txt'"
 mkdir -p "$T/H2/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/H2/stock/etc/"
 rc=$(install_sim H2); check "pm returns nothing at all: installs, no crash" [ "$rc" = 0 ]
+
+echo "== I. package cache + modification times at install"
+mkdir -p "$T/I/stock" "$T/I/cache/h1"; mk_stock "$T/I/stock"
+: > "$T/I/cache/h1/SmartManagerCN-0"; : > "$T/I/cache/h1/AppLock-12"; : > "$T/I/cache/h1/Firewall-0"; : > "$T/I/cache/h1/Settings-0"; : > "$T/I/cache/OtherApp-0"
+rc=$(PM_CACHE_ROOT="$T/I/cache/h1" install_sim I); M="$T/I/mod"
+check "installs" [ "$rc" = 0 ]
+check "cache entries of module apps removed" sh -c "[ ! -e '$T/I/cache/h1/SmartManagerCN-0' ] && [ ! -e '$T/I/cache/h1/AppLock-12' ] && [ ! -e '$T/I/cache/h1/Firewall-0' ]"
+check "unrelated cache entries untouched" sh -c "[ -e '$T/I/cache/h1/Settings-0' ] && [ -e '$T/I/cache/OtherApp-0' ]"
+check "installer reports the count (3)" grep -q 'cache entries removed: 3' "$T/I/out.txt"
+check "shipped APK mtime refreshed (newer than the fixed 2026-01-01 stamp)" sh -c "[ \$(stat -c %Y '$M/system/priv-app/SmartManagerCN/SmartManagerCN.apk') -gt 1767312000 ]"
+rc=$(PM_CACHE_ROOT="$T/nonexistent" install_sim I); check "no cache dir at all: installs fine" [ "$rc" = 0 ]
 
 echo "== F. reproducible build"
 R2="$T/rebuild"; sh "$REPO/tools/build.sh" "$PAYLOAD_ZIP" "$FIREWALL_APK" "$R2" >/dev/null 2>&1

@@ -139,6 +139,37 @@ found none of its fixed stock directory names on that device, which means either
 It does not show whether the stock Smart Manager was still active, or whether the framework was restarted. v1.5.0 resolves stock packages by
 package name and prints each result, and `live_apply.sh status` reports leftover stock packages.
 
+## Archive 5: `crash-com-samsung-android-sm_cn-20_12-17-21-58_003.zip` (SM-A366B)
+
+| Item | Value |
+|---|---|
+| Device | SM-A366B (`a36xq`, board `bengal`), SDK 37, arm64 |
+| App | `com.samsung.android.sm_cn` **18.0.00.7** (code 1800007200), loaded from `/system/priv-app/SmartManagerCN/SmartManagerCN.apk` as uid 1000 |
+| Time | 2026-12-20 10:21:58Z |
+
+### Confirmed
+
+```
+FATAL EXCEPTION: main   (Process: com.samsung.android.sm_cn, PID 22828)
+java.lang.RuntimeException: Unable to get provider com.sec.android.diagmonagent.log.provider.DiagMonProvider
+  at android.app.ActivityThread.installProvider
+Caused by: java.lang.ClassNotFoundException: Didn't find class "com.sec.android.diagmonagent.log.provider.DiagMonProvider"
+  on path: DexPathList[[zip file "/system/priv-app/SmartManagerCN/SmartManagerCN.apk"] ...
+```
+
+- The crash happens while the process starts and installs its content providers, before any UI. The manifest the system is using declares that provider; the dex files in the APK that was opened do not contain the class.
+- The APK path shows the module is mounted and the app is running as a system app on that phone, so mounting worked.
+- Version 18.0.00.7 is **not** the version in this module's payload. The payload `SmartManagerCN.apk` (and the one in the old v1.1 module) is 18.0.01.5; in both, the manifest declares no `DiagMonProvider` and no dex contains the class.
+
+### Assessment
+
+The manifest Android is using and the APK on disk are from different builds. Two explanations fit the log; the log cannot choose between them:
+
+1. **Stale PackageManager cache (hypothesis, fits best).** Android reuses its saved parse of an app when the APK's mtime is older than the saved entry (AOSP `PackageCacher`). A record of an earlier 18.0.00.7 at the same path would then keep supplying its manifest, while the new 18.0.01.5 file is what ART opens. The old v1.5.0 ZIP stamps every file 2026-01-01, which makes this more likely. Fixed in 1.5.1 (fresh mtimes, cache entries removed).
+2. **A different APK is being served**, for example another Smart Manager CN build or module installed earlier on that phone. Then the fault is in that build (manifest declares a provider whose class is missing), not in this module.
+
+Decisive check: `live_apply.sh status` prints PackageManager's versionName and whether the mounted APK is byte-identical to the module's APK. Matching APK plus wrong versionName means explanation 1.
+
 ## Archives 3 and 4: `crash_now_1.txt`, `crash_now__2_.txt` (sent by a third party)
 
 | Item | Value |

@@ -171,16 +171,22 @@ echo "== G. live_apply.sh (temporary-root / no-reboot helper), stubbed pm/cmd/du
 G="$T/G"; mkdir -p "$G/bin" "$G/sys"
 cat > "$G/bin/pm" <<'SHIM'
 #!/bin/sh
+if [ "$1" = enable ]; then echo "pm $*" >> "$G_LOG"; echo "Component {$4} new state: ${G_ENABLE_STATE:-enabled}"; exit 0; fi
 [ "$1" = path ] && [ -n "$G_REGISTERED" ] && case " $G_REGISTERED " in *" $2 "*) echo "package:/system/priv-app/x/base.apk";; esac
 exit 0
 SHIM
 cat > "$G/bin/cmd" <<'SHIM'
 #!/bin/sh
-echo "cmd $*" >> "$G_LOG"; echo "${G_COMPILE_OUT:-Success}"
+echo "cmd $*" >> "$G_LOG"
+if [ "$1 $2" = "package resolve-activity" ]; then echo "${G_RESOLVE_OUT:-No activity found}"; exit 0; fi
+echo "${G_COMPILE_OUT:-Success}"
 SHIM
 cat > "$G/bin/dumpsys" <<'SHIM'
 #!/bin/sh
-[ "$1" = package ] && [ "$2" = com.samsung.android.sm_cn ] && [ -n "$G_PM_VERSION" ] && echo "    versionName=$G_PM_VERSION"
+if [ "$1" = package ] && [ "$2" = com.samsung.android.sm_cn ]; then
+  [ -n "$G_PM_VERSION" ] && echo "    versionName=$G_PM_VERSION"
+  if [ -n "$G_DISABLED_SEC" ]; then echo "      disabledComponents:"; echo "        com.samsung.android.sm.security.ui.SecurityActivity"; echo "      enabledComponents:"; fi
+fi
 exit 0
 SHIM
 printf '#!/bin/sh\necho "setprop $*" >> "$G_LOG"\n' > "$G/bin/setprop"
@@ -224,6 +230,21 @@ check "status: identical APK reported" grep -q 'identical to this module' "$G/o1
 mkdir -p "$G/cache/abc123"; : > "$G/cache/abc123/SmartManagerCN-0"; : > "$G/cache/abc123/Settings-0"
 PM_CACHE_ROOT="$G/cache/abc123" live clear-cache >"$G/o15" 2>&1; rc=$?
 check "clear-cache: removes only this module's entries" sh -c "[ $rc = 0 ] && [ ! -e '$G/cache/abc123/SmartManagerCN-0' ] && [ -e '$G/cache/abc123/Settings-0' ]"
+
+mkdir -p "$G/sys/priv-app/Firewall"; : > "$G/sys/priv-app/Firewall/Firewall.apk"
+RES="com.samsung.android.sm_cn/com.samsung.android.sm.security.ui.SecurityActivity"
+G_REGISTERED="com.samsung.android.sm_cn" G_RESOLVE_OUT="$RES" live security >"$G/o20" 2>&1; rc=$?
+check "security: action resolves -> rc 0, says component state is not the cause" sh -c "[ $rc = 0 ] && grep -q 'action resolves' '$G/o20'"
+G_REGISTERED="com.samsung.android.sm_cn" G_DISABLED_SEC=1 live security >"$G/o21" 2>&1; rc=$?
+check "security: unresolved + listed disabled -> suggests enable-security" sh -c "[ $rc = 1 ] && grep -q 'DISABLED' '$G/o21' && grep -q 'enable-security' '$G/o21'"
+G_REGISTERED="com.samsung.android.sm_cn" live security >"$G/o22" 2>&1; rc=$?
+check "security: unresolved + not disabled -> points to stale data (clear-cache)" sh -c "[ $rc = 1 ] && grep -q 'stale PackageManager data' '$G/o22'"
+live security >"$G/o23" 2>&1; rc=$?
+check "security: package not registered -> rc 1 with explanation" sh -c "[ $rc = 1 ] && grep -q 'not registered' '$G/o23'"
+: > "$G/log"; G_REGISTERED="com.samsung.android.sm_cn" live enable-security >"$G/o24" 2>&1; rc=$?
+check "enable-security: runs pm enable on exactly SecurityActivity, rc 0" sh -c "[ $rc = 0 ] && grep -q 'pm enable --user 0 $RES' '$G/log' && [ \$(grep -c 'pm enable' '$G/log') = 1 ]"
+G_REGISTERED="com.samsung.android.sm_cn" G_ENABLE_STATE=default live enable-security >"$G/o25" 2>&1; rc=$?
+check "enable-security: unconfirmed state is reported as FAILED, rc 1" sh -c "[ $rc = 1 ] && grep -q FAILED '$G/o25'"
 
 echo "== H. package-based discovery (pm path), device-independent"
 H="$T/H"; mkdir -p "$H/stock/etc" "$H/stock/priv-app/Odd_SmartMgr/oat" "$H/stock/app/Odd_DevSec" "$H/stock/priv-app/SmartManagerCN/oat" "$H/stock/app/UpdatedViaStore"

@@ -5,12 +5,12 @@
 | | |
 |---|---|
 | Module | Samsung Smart Manager CN (One UI 9), id `smartmanager_cn_oneui9` |
-| Version | 1.6.0 (versionCode 8) |
+| Version | 1.6.1 (versionCode 9) |
 | Author | `MR.Moslem` |
 | Target devices | Samsung devices running One UI 9 (Android API 37+). Developed and tested on the Galaxy S25 Ultra (SM-S938B); other models are intended to work but are not verified |
 | One UI / Android | One UI 9, API level 37 (from the device report in the supplied logs). Android version string and firmware build **not independently confirmed** |
 | Requirements | Magisk, or KernelSU/APatch with a mount metamodule (Hybrid Mount or NoMount). See below |
-| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 to v1.6.0 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
+| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 to v1.6.1 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
 | Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
@@ -123,6 +123,30 @@ adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh resta
 ```
 
 This is a hypothesis that fits the log; it is not proven. If `status` shows the versionName matches and the mounted APK is identical to the module's, the cause is elsewhere.
+
+## Troubleshooting: "App protection" does not open (scan works, no crash)
+
+Your own S25 Ultra log shows what happens on that tap: Smart Manager CN starts `com.samsung.android.sm.ACTION_SECURITY` (restricted to its own package)
+and Android answers `result code=-91`, "No Activity found to handle Intent". The app catches this and only logs it, so nothing crashes and nothing opens.
+The APK does declare an enabled, exported `SecurityActivity` for that action, and the app's own code never disables it, so Android's *runtime* state
+for the package differs from the APK. Two candidates, which the log cannot tell apart:
+
+1. The component is marked disabled in PackageManager's saved state (a leftover from an earlier install or a debloat tool).
+2. PackageManager holds stale data for the package (different manifest than the APK on disk).
+
+Diagnose and fix (as root, after the first full start with the module active):
+
+```
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh security'          # says which case applies
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh enable-security'   # case 1: re-enables only SecurityActivity
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh clear-cache'       # case 2, then reboot or restart --yes
+```
+
+`enable-security` touches only that one component. Do not blanket-enable every disabled component of the package: Smart Manager disables some
+on purpose (for example the fast-wireless-charging screen until a charger is connected).
+If `security` reports that the action resolves and the tap still does nothing, tap "App protection" and send:
+`adb logcat -d | grep -E 'ACTION_SECURITY|SmIntentLauncher|ActivityNotFound|FATAL'`.
+These commands are untested on a real device; `resolve-activity` output varies between Android builds, and the script prints it unfiltered.
 
 ## Reporting a problem on another device
 

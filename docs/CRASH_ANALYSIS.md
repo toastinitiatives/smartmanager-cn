@@ -139,6 +139,19 @@ found none of its fixed stock directory names on that device, which means either
 It does not show whether the stock Smart Manager was still active, or whether the framework was restarted. v1.5.0 resolves stock packages by
 package name and prints each result, and `live_apply.sh status` reports leftover stock packages.
 
+## "App protection" does not open (S25 Ultra log `766`, re-read)
+
+On that log the failing tap is visible end to end: `View.performClick` → `SmIntentLauncher` → `START u0 {act=com.samsung.android.sm.ACTION_SECURITY pkg=com.samsung.android.sm_cn (has extras)} ... result code=-91`
+(`START_INTENT_NOT_RESOLVED`) → `ActivityNotFoundException` logged by the app, repeated 10 times in 1.6 s. No crash follows because the app catches it.
+
+Static findings on `SmartManagerCN.apk` 18.0.01.5:
+- Manifest declares `com.samsung.android.sm.security.ui.SecurityActivity`: `exported=true`, no `enabled` attribute (default enabled), no `permission`, filter = action `ACTION_SECURITY` + `DEFAULT`.
+- The only runtime component-enable helper in the app (`d7/h.a`) is used for WorkManager internals; nothing in the app disables `SecurityActivity`.
+- The same action is also used for app shortcuts and Settings-search entries (`SmApplication.onCreate`, `SettingsSearchProvider`).
+
+Conclusion: Android's runtime state for `sm_cn` does not match the APK's manifest. Whether the cause is a disabled-component record or stale package data is **not determinable from the log**.
+`live_apply.sh security` distinguishes them on the device. Not verified: that this tap is the item labelled "App protection" in your UI (the activity has no label in the manifest); it is the only security entry point the log shows.
+
 ## Archive 5: `crash-com-samsung-android-sm_cn-20_12-17-21-58_003.zip` (SM-A366B)
 
 | Item | Value |

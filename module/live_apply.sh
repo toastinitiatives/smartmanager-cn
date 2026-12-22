@@ -3,6 +3,8 @@
 # Scripts such as post-fs-data.sh / service.sh only run at boot, so they never run there.
 #
 #   sh live_apply.sh status                      read-only report
+#   sh live_apply.sh security                    diagnose "App protection" not opening (ACTION_SECURITY)
+#   sh live_apply.sh enable-security             re-enable SecurityActivity if Android has it disabled
 #   sh live_apply.sh clear-cache                 delete stale PackageManager cache of this module's apps
 #   sh live_apply.sh compile [package ...]       ART-compile registered packages (default: Firewall)
 #   sh live_apply.sh restart --yes               restart the Android framework (zygote)
@@ -14,6 +16,9 @@ MODDIR="${MODDIR:-${0%/*}}"
 STOCK_ROOT="${STOCK_ROOT:-/system}"
 EXPECTED_SM_VERSION=18.0.01.5     # SmartManagerCN.apk versionName shipped by this module
 FW=com.sec.android.app.firewall
+SM=com.samsung.android.sm_cn
+SEC_ACTION=com.samsung.android.sm.ACTION_SECURITY
+SEC_ACT=com.samsung.android.sm.security.ui.SecurityActivity
 ALL="com.samsung.android.sm_cn com.samsung.android.sm.devicesecurity.tcm com.samsung.android.applock $FW"
 MODE="${COMPILE_MODE:-speed}"
 DELAY="${RESTART_DELAY:-3}"
@@ -52,6 +57,7 @@ cmd_status() {
   if [ -n "$pmver" ] && [ "$pmver" != "$EXPECTED_SM_VERSION" ]; then
     echo "  versionName mismatch: stale PackageManager data. Run: clear-cache, then restart --yes"; apk_diff=1
   fi
+  echo "  (App protection does not open? run: sh live_apply.sh security)"
   echo "== stock packages that should NOT be active"
   stock_left=0
   for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
@@ -92,6 +98,44 @@ cmd_status() {
   return 0
 }
 
+cmd_security() {
+  echo "== PackageManager record of $SM"
+  if ! pm_registered "$SM"; then
+    echo "  $SM is not registered with PackageManager (see: sh live_apply.sh status)"
+    return 1
+  fi
+  dumpsys package "$SM" 2>/dev/null | grep -E 'versionName=|codePath=|disabledComponents|enabledComponents' | head -8
+  echo "== does Android resolve $SEC_ACTION for $SM?"
+  out=$(cmd package resolve-activity --brief -a "$SEC_ACTION" -p "$SM" 2>&1)
+  echo "$out" | head -6
+  if echo "$out" | grep -q "$SEC_ACT"; then
+    echo "== verdict: the action resolves, so component state is not the cause."
+    echo "  Tap 'App protection', then send:  logcat -d | grep -E 'ACTION_SECURITY|SmIntentLauncher|ActivityNotFound|FATAL'"
+    return 0
+  fi
+  echo "== verdict: NOT resolved (or this Android does not support resolve-activity; see output above)"
+  if dumpsys package "$SM" 2>/dev/null | sed -n '/disabledComponents:/,/enabledComponents:/p' | grep -q 'SecurityActivity'; then
+    echo "  SecurityActivity is listed as DISABLED in PackageManager state."
+    echo "  Fix: sh live_apply.sh enable-security"
+  else
+    echo "  SecurityActivity is not listed as disabled, yet the action does not resolve although the APK declares it."
+    echo "  That points to stale PackageManager data: sh live_apply.sh clear-cache ; sh live_apply.sh restart --yes"
+  fi
+  return 1
+}
+
+cmd_enable_security() {
+  if ! pm_registered "$SM"; then echo "$SM is not registered (see: status)"; return 1; fi
+  out=$(pm enable --user 0 "$SM/$SEC_ACT" 2>&1)
+  echo "$out"
+  if echo "$out" | grep -qi 'new state: enabled'; then
+    echo "SecurityActivity enabled. Try 'App protection' again; run 'security' to re-check."
+    return 0
+  fi
+  echo "FAILED: could not confirm that the component is enabled."
+  return 1
+}
+
 cmd_clear_cache() {
   # shellcheck source=lib/pm_cache.sh
   . "$MODDIR/lib/pm_cache.sh"
@@ -130,8 +174,10 @@ cmd_restart() {
 
 case "$1" in
   status)  cmd_status ;;
+  security) cmd_security ;;
+  enable-security) cmd_enable_security ;;
   clear-cache) cmd_clear_cache ;;
   compile) shift; cmd_compile "$@" ;;
   restart) shift; cmd_restart "$@" ;;
-  *) echo "usage: sh live_apply.sh status | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
+  *) echo "usage: sh live_apply.sh status | security | enable-security | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
 esac

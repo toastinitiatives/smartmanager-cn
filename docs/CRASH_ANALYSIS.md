@@ -139,6 +139,20 @@ found none of its fixed stock directory names on that device, which means either
 It does not show whether the stock Smart Manager was still active, or whether the framework was restarted. v1.5.0 resolves stock packages by
 package name and prints each result, and `live_apply.sh status` reports leftover stock packages.
 
+## Archive 6: `22_12-17-41-42_542.zip` (SM-S938B, 22 Dec, 28 s, 77,036 lines)
+
+Confirmed:
+- 3 fatal exceptions, all in `com.android.settings.intelligence` (pids 5783, 5989, 6502), each `RuntimeException` caused by `NullPointerException: ... Object.getClass() on a null object reference`
+  at `RecommendManager.needRecommendUpdate` ← `SuggestionUI.onAppIndexingFinished` ← `SearchFragment.onAppIndexingFinished` ← `AppDatabaseIndexingManager.onAppIndexingFinished`. No Smart Manager frame is in any stack.
+- Each crash is preceded within milliseconds by `PreIndexDataCollector: collectIndexableData() unknown Provider: com.samsung.android.lool[null]` (lines 10235/10240, 19528/19529, 68599/68602).
+  Another unknown provider in the same log (`sbrowserx...`) is followed by no crash.
+- In the same log the launcher and Settings search show `com.samsung.android.lool` / `com.samsung.android.sm.ui.FinderActivity` as the active "Device care". `com.samsung.android.sm_cn` does not appear at all in this 28 s window.
+- The patched Firewall's search provider (`com.sec.android.app.firewall.settings`) is indexed normally.
+- `SmartManagerCN.apk` declares providers with the same names as the stock Device Care, including `com.samsung.android.lool.search`, `com.samsung.android.sm`, `com.samsung.android.sm.junk`, `...sm.security.bridge`.
+
+Assessment: the stock Device Care is still installed beside Smart Manager CN, and two packages cannot own the same provider name, so Settings finds no provider for `lool` (`null`) and a Samsung null-handling bug follows.
+Not proven: I could not see where the stock app lives on that phone or why it was not hidden (candidates: another partition, a store update in `/data`, or an older module version without package-based discovery). `live_apply.sh stock` answers that.
+
 ## "App protection" does not open (S25 Ultra log `766`, re-read)
 
 On that log the failing tap is visible end to end: `View.performClick` → `SmIntentLauncher` → `START u0 {act=com.samsung.android.sm.ACTION_SECURITY pkg=com.samsung.android.sm_cn (has extras)} ... result code=-91`

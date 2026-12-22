@@ -3,6 +3,7 @@
 # Scripts such as post-fs-data.sh / service.sh only run at boot, so they never run there.
 #
 #   sh live_apply.sh status                      read-only report
+#   sh live_apply.sh stock                       show where the stock Device Care / DeviceSecurity live and why they may still be active
 #   sh live_apply.sh security                    diagnose "App protection" not opening (ACTION_SECURITY)
 #   sh live_apply.sh enable-security             re-enable SecurityActivity if Android has it disabled
 #   sh live_apply.sh clear-cache                 delete stale PackageManager cache of this module's apps
@@ -62,7 +63,7 @@ cmd_status() {
   stock_left=0
   for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
     if pm_registered "$p"; then
-      echo "  STILL ACTIVE  $p  $(pm path "$p" | head -1)"
+      echo "  STILL ACTIVE  $p  $(pm path "$p" | head -1)   (details: sh live_apply.sh stock)"
       stock_left=1
     else
       echo "  gone          $p"
@@ -104,7 +105,9 @@ cmd_security() {
     echo "  $SM is not registered with PackageManager (see: sh live_apply.sh status)"
     return 1
   fi
-  dumpsys package "$SM" 2>/dev/null | grep -E 'versionName=|codePath=|disabledComponents|enabledComponents' | head -8
+  dumpsys package "$SM" 2>/dev/null | grep -E 'versionName=|codePath=' | head -4
+  echo "  components PackageManager lists as disabled:"
+  dumpsys package "$SM" 2>/dev/null | sed -n '/disabledComponents:/,/enabledComponents:/p' | head -14
   echo "== does Android resolve $SEC_ACTION for $SM?"
   out=$(cmd package resolve-activity --brief -a "$SEC_ACTION" -p "$SM" 2>&1)
   echo "$out" | head -6
@@ -134,6 +137,28 @@ cmd_enable_security() {
   fi
   echo "FAILED: could not confirm that the component is enabled."
   return 1
+}
+
+cmd_stock() {
+  for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
+    echo "== $p"
+    path=$(pm path "$p" 2>/dev/null | sed -n '1s/^package://p')
+    if [ -z "$path" ]; then echo "  not registered (good: the stock copy is gone)"; continue; fi
+    echo "  pm path: $path"
+    dumpsys package "$p" 2>/dev/null | grep -E 'versionName=|codePath=|^ *flags=|privateFlags=' | head -4
+    case "$path" in
+      /system/app/*|/system/priv-app/*)
+        echo "  -> stock copy in /system: the installer should have hidden it (look for a whiteout below)." ;;
+      /system_ext/*|/product/*|/vendor/*|/odm/*)
+        echo "  -> stock copy is in a separate partition. 1.6.2+ hides it through system/<partition>/... ; reinstall the module and read the installer output." ;;
+      /data/app/*)
+        echo "  -> this is a store/user UPDATE kept in /data. If it stays active after the module hides the /system copy, run:"
+        echo "     cmd package uninstall-system-updates $p      then: sh live_apply.sh restart --yes" ;;
+      *) echo "  -> unrecognised location" ;;
+    esac
+  done
+  echo "== whiteout nodes in this module (each hides one stock path)"
+  find "$MODDIR/system" -type c 2>/dev/null | sed "s|^$MODDIR/||"
 }
 
 cmd_clear_cache() {
@@ -174,10 +199,11 @@ cmd_restart() {
 
 case "$1" in
   status)  cmd_status ;;
+  stock) cmd_stock ;;
   security) cmd_security ;;
   enable-security) cmd_enable_security ;;
   clear-cache) cmd_clear_cache ;;
   compile) shift; cmd_compile "$@" ;;
   restart) shift; cmd_restart "$@" ;;
-  *) echo "usage: sh live_apply.sh status | security | enable-security | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
+  *) echo "usage: sh live_apply.sh status | stock | security | enable-security | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
 esac

@@ -172,7 +172,7 @@ G="$T/G"; mkdir -p "$G/bin" "$G/sys"
 cat > "$G/bin/pm" <<'SHIM'
 #!/bin/sh
 if [ "$1" = enable ]; then echo "pm $*" >> "$G_LOG"; echo "Component {$4} new state: ${G_ENABLE_STATE:-enabled}"; exit 0; fi
-[ "$1" = path ] && [ -n "$G_REGISTERED" ] && case " $G_REGISTERED " in *" $2 "*) echo "package:/system/priv-app/x/base.apk";; esac
+[ "$1" = path ] && [ -n "$G_REGISTERED" ] && case " $G_REGISTERED " in *" $2 "*) echo "package:${G_PM_PATH:-/system/priv-app/x/base.apk}";; esac
 exit 0
 SHIM
 cat > "$G/bin/cmd" <<'SHIM'
@@ -246,8 +246,23 @@ check "enable-security: runs pm enable on exactly SecurityActivity, rc 0" sh -c 
 G_REGISTERED="com.samsung.android.sm_cn" G_ENABLE_STATE=default live enable-security >"$G/o25" 2>&1; rc=$?
 check "enable-security: unconfirmed state is reported as FAILED, rc 1" sh -c "[ $rc = 1 ] && grep -q FAILED '$G/o25'"
 
+# ---- live_apply stock
+G_REGISTERED="com.samsung.android.lool" live stock >"$G/o30" 2>&1; rc=$?
+echo "pm path stub returns /system/priv-app/x/base.apk" >/dev/null
+check "stock: /system copy -> says installer should have hidden it" sh -c "grep -q 'stock copy in /system' '$G/o30'"
+live stock >"$G/o31" 2>&1
+check "stock: nothing registered -> 'stock copy is gone'" grep -q 'stock copy is gone' "$G/o31"
+mkdir -p "$G/mod2/system"; mknod "$G/mod2/system/hidden_node" c 0 0
+MODDIR="$G/mod2" live stock >"$G/o32" 2>&1
+check "stock: lists whiteout nodes of the module" grep -q 'system/hidden_node' "$G/o32"
+G_REGISTERED="com.samsung.android.lool" G_PM_PATH=/data/app/~~ab/com.samsung.android.lool-x/base.apk live stock >"$G/o33" 2>&1
+check "stock: /data/app update -> explains update + uninstall-system-updates" sh -c "grep -q 'UPDATE kept in /data' '$G/o33' && grep -q 'uninstall-system-updates com.samsung.android.lool' '$G/o33'"
+G_REGISTERED="com.samsung.android.lool" G_PM_PATH=/product/priv-app/DC/DC.apk live stock >"$G/o34" 2>&1
+check "stock: separate partition -> says so" grep -q 'separate partition' "$G/o34"
+
 echo "== H. package-based discovery (pm path), device-independent"
-H="$T/H"; mkdir -p "$H/stock/etc" "$H/stock/priv-app/Odd_SmartMgr/oat" "$H/stock/app/Odd_DevSec" "$H/stock/priv-app/SmartManagerCN/oat" "$H/stock/app/UpdatedViaStore"
+H="$T/H"; mkdir -p "$H/stock/product/priv-app/Firewall" "$H/stock/system_ext/priv-app/Odd_Ext"; : > "$H/stock/product/priv-app/Firewall/Firewall.apk"; : > "$H/stock/system_ext/priv-app/Odd_Ext/ext.apk"
+mkdir -p "$H/stock/etc" "$H/stock/priv-app/Odd_SmartMgr/oat" "$H/stock/app/Odd_DevSec" "$H/stock/priv-app/SmartManagerCN/oat" "$H/stock/app/UpdatedViaStore"
 cp "$T/A/stock/etc/floating_feature.xml" "$H/stock/etc/"
 : > "$H/stock/priv-app/Odd_SmartMgr/lool.apk"; : > "$H/stock/app/Odd_DevSec/ds.apk"
 : > "$H/stock/priv-app/SmartManagerCN/SmartManagerCN.apk"; : > "$H/stock/priv-app/SmartManagerCN/stale.txt"
@@ -257,6 +272,7 @@ com.samsung.android.sm.devicesecurity /system/app/Odd_DevSec/ds.apk
 com.samsung.android.sm_cn /system/priv-app/SmartManagerCN/SmartManagerCN.apk
 com.samsung.android.applock /data/app/~~abc/com.samsung.android.applock-xyz/base.apk
 com.sec.android.app.firewall /product/priv-app/Firewall/Firewall.apk
+com.samsung.android.sm.devicesecurity.tcm /system_ext/priv-app/Odd_Ext/ext.apk
 MAP
 rc=$(T_PM_MAP="$H/map" install_sim H); M="$H/mod"
 check "installs" [ "$rc" = 0 ]
@@ -265,8 +281,11 @@ check "stock DeviceSecurity found via pm path is hidden" test -c "$M/system/app/
 check "re-install over mounted module: shipped APK kept" test -f "$M/system/priv-app/SmartManagerCN/SmartManagerCN.apk"
 check "re-install over mounted module: stale leftover hidden" test -c "$M/system/priv-app/SmartManagerCN/stale.txt"
 check "store-updated app (/data/app) is not whited out" test ! -e "$M/system/app/UpdatedViaStore"
-check "/data/app path produces a visible warning" grep -q 'applock is at /data/app' "$H/out.txt"
-check "non-/system partition path produces a warning, nothing hidden" sh -c "grep -q 'firewall is at /product' '$H/out.txt' && [ ! -e '$M/system/product' ]"
+check "/data/app path produces a visible warning naming the package and path" grep -q 'applock is a store/user UPDATE of a system app: /data/app' "$H/out.txt"
+check "stock app in /product is hidden via system/product/..." test -c "$M/system/product/priv-app/Firewall"
+check "stock app in /system_ext is hidden via system/system_ext/..." test -c "$M/system/system_ext/priv-app/Odd_Ext"
+check "other-partition hiding is announced with its caveat" grep -q 'separate partition' "$H/out.txt"
+check "/data/app update: explained as store/user update with the fix command" sh -c "grep -q 'UPDATE of a system app' '$H/out.txt' && grep -q 'uninstall-system-updates' '$H/out.txt'"
 check "unlisted package is ignored" sh -c "! grep -q 'Settings' '$H/out.txt'"
 mkdir -p "$T/H2/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/H2/stock/etc/"
 rc=$(install_sim H2); check "pm returns nothing at all: installs, no crash" [ "$rc" = 0 ]

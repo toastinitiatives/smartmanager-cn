@@ -64,6 +64,7 @@ ui_print "- Stale PackageManager cache entries removed: $(pm_cache_clear)"
 # Functions return non-zero on failure; the caller aborts (abort inside a subshell would
 # only leave the subshell). Recursion runs in subshells because POSIX sh has no local variables.
 make_whiteout() {
+  mkdir -p "${1%/*}" || return 1
   mknod "$1" c 0 0 || return 1
   [ -c "$1" ] || return 1
   chcon u:object_r:system_file:s0 "$1" 2>/dev/null
@@ -103,17 +104,29 @@ if [ -f "$MODPATH/packages.list" ] && command -v pm >/dev/null 2>&1; then
   while IFS= read -r pkg; do
     case "$pkg" in ''|'#'*) continue ;; esac
     path=$(pm path "$pkg" 2>/dev/null | sed -n '1s/^package://p')
+    rel=''
     case "$path" in
       '')
         ui_print "  not installed: $pkg" ;;
       /system/app/*/*|/system/priv-app/*/*)
-        rel=$(echo "${path#/system/}" | cut -d/ -f1,2)
-        ( shadow "$rel" ) || abort "! Could not hide stock entry: /system/$rel"
-        ui_print "  $pkg -> /system/$rel" ;;
+        rel=$(echo "${path#/system/}" | cut -d/ -f1,2) ;;
+      /system_ext/app/*/*|/system_ext/priv-app/*/*|/product/app/*/*|/product/priv-app/*/*|/vendor/app/*/*|/vendor/priv-app/*/*|/odm/app/*/*|/odm/priv-app/*/*)
+        # Other partitions are reachable below /system (system_ext, product, vendor, odm) and modules
+        # address them as system/<partition>/...
+        rel=$(echo "${path#/}" | cut -d/ -f1,2,3)
+        ui_print "  $pkg is in a separate partition ($path); hiding via system/$rel"
+        ui_print "  (support depends on your root manager / mount metamodule; verify with live_apply.sh stock)" ;;
+      /data/app/*)
+        ui_print "! $pkg is a store/user UPDATE of a system app: $path"
+        ui_print "  Its /system copy (if any) cannot be located from here, so nothing was hidden for it."
+        ui_print "  If it stays active: cmd package uninstall-system-updates $pkg, then reinstall this module." ;;
       *)
-        ui_print "! $pkg is at $path"
-        ui_print "  (not under /system/app or /system/priv-app, so it was NOT hidden)" ;;
+        ui_print "! $pkg is at $path (unrecognised location), NOT hidden" ;;
     esac
+    if [ -n "$rel" ]; then
+      ( shadow "$rel" ) || abort "! Could not hide stock entry: /system/$rel"
+      ui_print "  $pkg -> /system/$rel"
+    fi
   done < "$MODPATH/packages.list"
 fi
 WHITEOUTS=$(find "$MODPATH/system" -type c 2>/dev/null | wc -l)

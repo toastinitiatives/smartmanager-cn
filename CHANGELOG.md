@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2
+- Stock Device Care / DeviceSecurity living in `/system_ext`, `/product`, `/vendor` or `/odm` is now hidden too (as `system/<partition>/...`); previously it was only reported. The installer creates the parent directory a whiteout needs (bug found by the new tests).
+- Store/user updates of system apps (`/data/app`) get an explicit explanation and the `uninstall-system-updates` command.
+- New `live_apply.sh stock`: where the stock packages live, why they may still be active, which whiteouts the module has. `security` now prints the disabled-component list. `status` points to `stock`.
+- Documented the Settings Intelligence crash (3 NPEs preceded by `unknown Provider: com.samsung.android.lool[null]`) and its likely cause.
+- Tests extended (103 checks).
+
 ## 1.6.1
 - `live_apply.sh security`: diagnoses "App protection does not open" (checks whether Android resolves `ACTION_SECURITY` for Smart Manager CN and whether `SecurityActivity` is in the disabled list) and says which fix applies.
 - `live_apply.sh enable-security`: re-enables only `SecurityActivity`; reports FAILED unless Android confirms the new state.

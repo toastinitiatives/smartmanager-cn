@@ -1,6 +1,6 @@
 {
-  "version": "1.6.1",
-  "versionCode": 9,
-  "zipUrl": "https://github.com/toastinitiatives/smartmanager-cn/releases/download/v1.6.1/SmartManager_CN_OneUI9_v1.6.1.zip",
+  "version": "1.6.2",
+  "versionCode": 10,
+  "zipUrl": "https://github.com/toastinitiatives/smartmanager-cn/releases/download/v1.6.2/SmartManager_CN_OneUI9_v1.6.2.zip",
   "changelog": "https://raw.githubusercontent.com/toastinitiatives/smartmanager-cn/main/CHANGELOG.md"
 }

@@ -97,6 +97,8 @@ if [ -f "$MODPATH/conflicts.list" ]; then
   done < "$MODPATH/conflicts.list"
 fi
 
+. "$MODPATH/lib/fixup.sh"
+
 # Device-independent discovery: ask PackageManager where the stock copies of the replaced apps live,
 # instead of relying on directory names that differ between Samsung models.
 if [ -f "$MODPATH/packages.list" ] && command -v pm >/dev/null 2>&1; then
@@ -117,9 +119,15 @@ if [ -f "$MODPATH/packages.list" ] && command -v pm >/dev/null 2>&1; then
         ui_print "  $pkg is in a separate partition ($path); hiding via system/$rel"
         ui_print "  (support depends on your root manager / mount metamodule; verify with live_apply.sh stock)" ;;
       /data/app/*)
-        ui_print "! $pkg is a store/user UPDATE of a system app: $path"
-        ui_print "  Its /system copy (if any) cannot be located from here, so nothing was hidden for it."
-        ui_print "  If it stays active: cmd package uninstall-system-updates $pkg, then reinstall this module." ;;
+        if fx_is_system_app "$pkg"; then
+          ui_print "! $pkg is a store UPDATE of a system app: $path"
+          ui_print "  Its /system copy (if any) cannot be located from here, so nothing was hidden for it."
+          ui_print "  If it stays active: cmd package uninstall-system-updates $pkg, then reinstall this module."
+        else
+          ui_print "! $pkg is installed as a normal user app (not part of the firmware): $path"
+          ui_print "  A module cannot hide it, so it runs next to the CN version and both declare the same provider names."
+          ui_print "  Disable it with: sh live_apply.sh disable-stock   (undo: pm enable --user 0 $pkg)"
+        fi ;;
       *)
         ui_print "! $pkg is at $path (unrecognised location), NOT hidden" ;;
     esac
@@ -147,6 +155,15 @@ set_perm_recursive "$MODPATH/system" 0 0 0755 0644 u:object_r:system_file:s0
 for s in post-fs-data.sh service.sh uninstall.sh collect_logs.sh live_apply.sh; do
   [ -f "$MODPATH/$s" ] && set_perm "$MODPATH/$s" 0 0 0755
 done
+
+# Re-enable SecurityActivity right away when the package is already registered (re-install / update).
+# On a first install the package is not registered yet; service.sh repeats this at every boot.
+fx_msg=$(fx_enable_security_if_disabled); fx_rc=$?
+case "$fx_rc" in
+  0) [ -n "$fx_msg" ] && ui_print "- $fx_msg" ;;
+  1) ui_print "! $fx_msg" ;;
+esac
+ui_print "- 'App protection' repair runs automatically at every boot (service.sh)."
 
 ui_print " "
 ui_print "- Firewall is the PATCHED build (re-signed, not Samsung-signed). It has no ODEX/VDEX,"

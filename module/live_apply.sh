@@ -3,6 +3,8 @@
 # Scripts such as post-fs-data.sh / service.sh only run at boot, so they never run there.
 #
 #   sh live_apply.sh status                      read-only report
+#   sh live_apply.sh fixup                       run the boot-time repair now (re-enable SecurityActivity if disabled)
+#   sh live_apply.sh disable-stock               disable a user-installed stock Device Care / DeviceSecurity (reversible)
 #   sh live_apply.sh stock                       show where the stock Device Care / DeviceSecurity live and why they may still be active
 #   sh live_apply.sh security                    diagnose "App protection" not opening (ACTION_SECURITY)
 #   sh live_apply.sh enable-security             re-enable SecurityActivity if Android has it disabled
@@ -17,15 +19,16 @@ MODDIR="${MODDIR:-${0%/*}}"
 STOCK_ROOT="${STOCK_ROOT:-/system}"
 EXPECTED_SM_VERSION=18.0.01.5     # SmartManagerCN.apk versionName shipped by this module
 FW=com.sec.android.app.firewall
-SM=com.samsung.android.sm_cn
 SEC_ACTION=com.samsung.android.sm.ACTION_SECURITY
-SEC_ACT=com.samsung.android.sm.security.ui.SecurityActivity
 ALL="com.samsung.android.sm_cn com.samsung.android.sm.devicesecurity.tcm com.samsung.android.applock $FW"
 MODE="${COMPILE_MODE:-speed}"
 DELAY="${RESTART_DELAY:-3}"
 FILES="priv-app/Firewall/Firewall.apk priv-app/SmartManagerCN/SmartManagerCN.apk app/SmartManager_v6_DeviceSecurity_CN/SmartManager_v6_DeviceSecurity_CN.apk app/AppLock/AppLock.apk etc/sysconfig/hiddenapi-package-allowlist-com.sec.android.app.firewall.xml"
 
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 2; }
+
+# shellcheck source=lib/fixup.sh
+. "$MODDIR/lib/fixup.sh" || { echo "lib/fixup.sh missing"; exit 2; }
 
 pm_registered() { pm path "$1" 2>/dev/null | grep -q '^package:'; }
 files_visible() {
@@ -62,7 +65,9 @@ cmd_status() {
   echo "== stock packages that should NOT be active"
   stock_left=0
   for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
-    if pm_registered "$p"; then
+    if pm_registered "$p" && fx_is_disabled "$p"; then
+      echo "  disabled      $p  (ok: not active)"
+    elif pm_registered "$p"; then
       echo "  STILL ACTIVE  $p  $(pm path "$p" | head -1)   (details: sh live_apply.sh stock)"
       stock_left=1
     else
@@ -146,19 +151,65 @@ cmd_stock() {
     if [ -z "$path" ]; then echo "  not registered (good: the stock copy is gone)"; continue; fi
     echo "  pm path: $path"
     dumpsys package "$p" 2>/dev/null | grep -E 'versionName=|codePath=|^ *flags=|privateFlags=' | head -4
+    if fx_is_disabled "$p"; then echo "  -> registered but DISABLED: not active (ok)"; continue; fi
     case "$path" in
       /system/app/*|/system/priv-app/*)
         echo "  -> stock copy in /system: the installer should have hidden it (look for a whiteout below)." ;;
       /system_ext/*|/product/*|/vendor/*|/odm/*)
         echo "  -> stock copy is in a separate partition. 1.6.2+ hides it through system/<partition>/... ; reinstall the module and read the installer output." ;;
       /data/app/*)
-        echo "  -> this is a store/user UPDATE kept in /data. If it stays active after the module hides the /system copy, run:"
-        echo "     cmd package uninstall-system-updates $p      then: sh live_apply.sh restart --yes" ;;
+        if fx_is_system_app "$p"; then
+          echo "  -> store UPDATE of a system app (SYSTEM flag set). If it stays active after the module hides the /system copy:"
+          echo "     cmd package uninstall-system-updates $p      then: sh live_apply.sh restart --yes"
+        else
+          echo "  -> normal USER app (no SYSTEM flag): not part of the firmware, so the module cannot hide it."
+          echo "     It runs next to Smart Manager CN. To switch it off (reversible): sh live_apply.sh disable-stock"
+          echo "     Undo: pm enable --user 0 $p"
+        fi ;;
       *) echo "  -> unrecognised location" ;;
     esac
   done
   echo "== whiteout nodes in this module (each hides one stock path)"
   find "$MODDIR/system" -type c 2>/dev/null | sed "s|^$MODDIR/||"
+}
+
+cmd_disable_stock() {
+  rc=0
+  for p in com.samsung.android.lool com.samsung.android.sm.devicesecurity; do
+    if ! pm_registered "$p"; then echo "$p: not installed, nothing to do"; continue; fi
+    if fx_is_disabled "$p"; then echo "$p: already disabled"; continue; fi
+    if fx_is_system_app "$p"; then
+      echo "$p: system app or system-app update, not touched (see: stock)"; continue
+    fi
+    out=$(pm disable-user --user 0 "$p" 2>&1)
+    echo "$out"
+    if echo "$out" | grep -qi 'new state: disabled'; then
+      echo "  disabled. Undo: pm enable --user 0 $p"
+    else
+      echo "  FAILED: could not confirm that $p is disabled"; rc=1
+    fi
+  done
+  return $rc
+}
+
+cmd_fixup() {
+  msg=$(fx_enable_security_if_disabled); rc=$?
+  case "$rc" in
+    0) echo "${msg:-SecurityActivity already enabled: nothing to repair}" ;;
+    1) echo "FAILED: $msg" ;;
+    2) echo "Smart Manager CN is not registered with PackageManager yet (see: status)" ;;
+  esac
+  return $rc
+}
+
+# internal: started in the background by "restart"; waits for the framework, then repairs.
+cmd_post_restart() {
+  sleep "${POST_RESTART_SETTLE:-5}"
+  if fx_wait_registered "${POST_RESTART_WAIT:-180}"; then
+    msg=$(fx_enable_security_if_disabled)
+    [ -n "$msg" ] && /system/bin/log -t SmartManagerCN "post-restart: $msg" 2>/dev/null
+  fi
+  return 0
 }
 
 cmd_clear_cache() {
@@ -192,7 +243,8 @@ cmd_restart() {
     echo "Run: sh live_apply.sh status"
     return 1
   fi
-  echo "Restarting zygote in ${DELAY}s ..."
+  echo "Restarting zygote in ${DELAY}s ... (the App protection repair runs by itself once Android is back)"
+  nohup sh "$MODDIR/live_apply.sh" post-restart >/dev/null 2>&1 &
   sleep "$DELAY"
   setprop ctl.restart zygote
 }
@@ -200,10 +252,13 @@ cmd_restart() {
 case "$1" in
   status)  cmd_status ;;
   stock) cmd_stock ;;
+  disable-stock) cmd_disable_stock ;;
+  fixup) cmd_fixup ;;
+  post-restart) cmd_post_restart ;;
   security) cmd_security ;;
   enable-security) cmd_enable_security ;;
   clear-cache) cmd_clear_cache ;;
   compile) shift; cmd_compile "$@" ;;
   restart) shift; cmd_restart "$@" ;;
-  *) echo "usage: sh live_apply.sh status | stock | security | enable-security | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
+  *) echo "usage: sh live_apply.sh status | stock | disable-stock | fixup | security | enable-security | clear-cache | compile [package ...] | restart --yes"; exit 2 ;;
 esac

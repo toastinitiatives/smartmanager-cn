@@ -151,7 +151,9 @@ Confirmed:
 - `SmartManagerCN.apk` declares providers with the same names as the stock Device Care, including `com.samsung.android.lool.search`, `com.samsung.android.sm`, `com.samsung.android.sm.junk`, `...sm.security.bridge`.
 
 Assessment: the stock Device Care is still installed beside Smart Manager CN, and two packages cannot own the same provider name, so Settings finds no provider for `lool` (`null`) and a Samsung null-handling bug follows.
-Not proven: I could not see where the stock app lives on that phone or why it was not hidden (candidates: another partition, a store update in `/data`, or an older module version without package-based discovery). `live_apply.sh stock` answers that.
+Follow-up from the author's `live_apply.sh stock` output: `com.samsung.android.lool` is at `/data/app/~~.../com.samsung.android.lool-.../base.apk`, versionName 13.8.96.0, `flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]` with **no `SYSTEM` flag**:
+a normal user-installed app, not part of the firmware and not an update of a system app. That is why no whiteout could hide it (the module found nothing to hide; the stock `com.samsung.android.sm.devicesecurity` is not registered). My 1.6.2 hint to use `uninstall-system-updates` was wrong for this case; 1.7.0 distinguishes the cases.
+Still not proven: that disabling this user app removes the Settings Intelligence crash. `disable-stock` exists to test that.
 
 ## "App protection" does not open (S25 Ultra log `766`, re-read)
 

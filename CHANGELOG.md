@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+- **"App protection" works by default.** `service.sh` now runs a repair at every boot (background, after boot completes): if Android lists `SecurityActivity` as disabled it is re-enabled, otherwise nothing is changed. The installer does the same when the package is already registered. After `live_apply.sh restart --yes` the repair starts by itself. New shared `lib/fixup.sh`; `live_apply.sh fixup` runs it on demand.
+- The stock Device Care on the author's phone turned out to be a normal **user app**, not a system-app update. `live_apply.sh stock` and the installer now tell the two cases apart by the `SYSTEM` flag (my earlier advice to use `uninstall-system-updates` only applies to updates of firmware apps).
+- New `live_apply.sh disable-stock`: disables user-installed stock Device Care / DeviceSecurity (reversible with `pm enable`). Not automatic, because it is unverified that it removes the Settings search crash.
+- `status` treats a disabled stock package as fine.
+- Fix: `fx_wait_registered` now checks once even with a wait of 0.
+- Tests extended (121 checks).
+
 ## 1.6.2
 - Stock Device Care / DeviceSecurity living in `/system_ext`, `/product`, `/vendor` or `/odm` is now hidden too (as `system/<partition>/...`); previously it was only reported. The installer creates the parent directory a whiteout needs (bug found by the new tests).
 - Store/user updates of system apps (`/data/app`) get an explicit explanation and the `uninstall-system-updates` command.

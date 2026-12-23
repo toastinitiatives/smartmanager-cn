@@ -62,10 +62,18 @@ mkdir -p "$T/shim"
 cat > "$T/shim/pm" <<'SHIM'
 #!/bin/sh
 # usage: pm path <pkg>; reads "pkg /path/to.apk" lines from $T_PM_MAP
+if [ "$1" = enable ]; then echo "pm $*" >> "${T_PM_LOG:-/dev/null}"; echo "Component {$4} new state: enabled"; exit 0; fi
 [ "$1" = path ] && [ -f "$T_PM_MAP" ] && grep "^$2 " "$T_PM_MAP" | head -1 | sed 's|^[^ ]* |package:|'
 exit 0
 SHIM
-chmod +x "$T/shim/pm"
+cat > "$T/shim/dumpsys" <<'SHIM'
+#!/bin/sh
+[ "$1" = package ] || exit 0
+case " $T_SYSTEM_PKGS " in *" $2 "*) echo "    flags=[ SYSTEM HAS_CODE ]";; *) echo "    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]";; esac
+if [ "$2" = com.samsung.android.sm_cn ] && [ -n "$T_DISABLED_SEC" ]; then echo "      disabledComponents:"; echo "        com.samsung.android.sm.security.ui.SecurityActivity"; echo "      enabledComponents:"; fi
+exit 0
+SHIM
+chmod +x "$T/shim/pm" "$T/shim/dumpsys"
 
 install_sim() {   # $1 = scenario dir name (stock tree must already exist at $T/$1/stock)
   d="$T/$1"; rm -rf "$d/mod"; mkdir -p "$d/mod"
@@ -172,6 +180,8 @@ G="$T/G"; mkdir -p "$G/bin" "$G/sys"
 cat > "$G/bin/pm" <<'SHIM'
 #!/bin/sh
 if [ "$1" = enable ]; then echo "pm $*" >> "$G_LOG"; echo "Component {$4} new state: ${G_ENABLE_STATE:-enabled}"; exit 0; fi
+if [ "$1" = disable-user ]; then echo "pm $*" >> "$G_LOG"; echo "Package $4 new state: disabled-user"; exit 0; fi
+if [ "$1 $2" = "list packages" ]; then for x in $G_DISABLED_PKGS; do echo "package:$x"; done; exit 0; fi
 [ "$1" = path ] && [ -n "$G_REGISTERED" ] && case " $G_REGISTERED " in *" $2 "*) echo "package:${G_PM_PATH:-/system/priv-app/x/base.apk}";; esac
 exit 0
 SHIM
@@ -183,6 +193,9 @@ echo "${G_COMPILE_OUT:-Success}"
 SHIM
 cat > "$G/bin/dumpsys" <<'SHIM'
 #!/bin/sh
+if [ "$1" = package ]; then
+  case " $G_SYSTEM_PKGS " in *" $2 "*) echo "    flags=[ SYSTEM HAS_CODE ]";; *) echo "    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]";; esac
+fi
 if [ "$1" = package ] && [ "$2" = com.samsung.android.sm_cn ]; then
   [ -n "$G_PM_VERSION" ] && echo "    versionName=$G_PM_VERSION"
   if [ -n "$G_DISABLED_SEC" ]; then echo "      disabledComponents:"; echo "        com.samsung.android.sm.security.ui.SecurityActivity"; echo "      enabledComponents:"; fi
@@ -191,7 +204,7 @@ exit 0
 SHIM
 printf '#!/bin/sh\necho "setprop $*" >> "$G_LOG"\n' > "$G/bin/setprop"
 chmod +x "$G/bin/"*
-live() { PATH="$G/bin:$PATH" G_LOG="$G/log" STOCK_ROOT="$G/sys" RESTART_DELAY=0 $BB "$REPO/module/live_apply.sh" "$@"; }
+live() { PATH="$G/bin:$PATH" G_LOG="$G/log" STOCK_ROOT="$G/sys" RESTART_DELAY=0 POST_RESTART_WAIT=0 POST_RESTART_SETTLE=0 $BB "$REPO/module/live_apply.sh" "$@"; }
 : > "$G/log"
 live status >"$G/o1" 2>&1; rc=$?
 check "status: mount inactive -> rc 1 + message" sh -c "[ $rc = 1 ] && grep -q 'mount is not active' '$G/o1'"
@@ -221,6 +234,7 @@ G_REGISTERED="com.sec.android.app.firewall" G_PM_VERSION=18.0.00.7 live status >
 check "status: PackageManager versionName != shipped -> flagged, suggests clear-cache" sh -c "[ $rc = 1 ] && grep -q 'versionName mismatch' '$G/o11' && grep -q 'clear-cache' '$G/o11'"
 G_REGISTERED="com.sec.android.app.firewall" G_PM_VERSION=18.0.01.5 live status >"$G/o12" 2>&1; rc=$?
 check "status: matching versionName -> rc 0" [ "$rc" = 0 ]
+mkdir -p "$G/mod/lib" "$G/mod2/lib"; cp "$REPO/module/lib/fixup.sh" "$G/mod/lib/"; cp "$REPO/module/lib/fixup.sh" "$G/mod2/lib/"
 mkdir -p "$G/mod/system/priv-app/SmartManagerCN" "$G/sys/priv-app/SmartManagerCN"; echo AAA > "$G/mod/system/priv-app/SmartManagerCN/SmartManagerCN.apk"; echo BBB > "$G/sys/priv-app/SmartManagerCN/SmartManagerCN.apk"
 G_REGISTERED="com.sec.android.app.firewall" MODDIR="$G/mod" live status >"$G/o13" 2>&1; rc=$?
 check "status: mounted APK differs from module APK -> flagged" sh -c "[ $rc = 1 ] && grep -q 'DIFFERS' '$G/o13'"
@@ -255,10 +269,42 @@ check "stock: nothing registered -> 'stock copy is gone'" grep -q 'stock copy is
 mkdir -p "$G/mod2/system"; mknod "$G/mod2/system/hidden_node" c 0 0
 MODDIR="$G/mod2" live stock >"$G/o32" 2>&1
 check "stock: lists whiteout nodes of the module" grep -q 'system/hidden_node' "$G/o32"
-G_REGISTERED="com.samsung.android.lool" G_PM_PATH=/data/app/~~ab/com.samsung.android.lool-x/base.apk live stock >"$G/o33" 2>&1
-check "stock: /data/app update -> explains update + uninstall-system-updates" sh -c "grep -q 'UPDATE kept in /data' '$G/o33' && grep -q 'uninstall-system-updates com.samsung.android.lool' '$G/o33'"
+G_REGISTERED="com.samsung.android.lool" G_SYSTEM_PKGS="com.samsung.android.lool" G_PM_PATH=/data/app/~~ab/com.samsung.android.lool-x/base.apk live stock >"$G/o33" 2>&1
+check "stock: store UPDATE of a system app (SYSTEM flag) -> uninstall-system-updates" sh -c "grep -q 'store UPDATE of a system app' '$G/o33' && grep -q 'uninstall-system-updates com.samsung.android.lool' '$G/o33'"
+G_REGISTERED="com.samsung.android.lool" G_PM_PATH=/data/app/~~ab/com.samsung.android.lool-x/base.apk live stock >"$G/o35" 2>&1
+check "stock: plain USER app (no SYSTEM flag) -> says module cannot hide it, offers disable-stock, not uninstall-system-updates" sh -c "grep -q 'normal USER app' '$G/o35' && grep -q 'disable-stock' '$G/o35' && ! grep -q 'uninstall-system-updates' '$G/o35'"
+G_REGISTERED="com.samsung.android.lool" G_DISABLED_PKGS="com.samsung.android.lool" G_PM_PATH=/data/app/~~ab/com.samsung.android.lool-x/base.apk live stock >"$G/o36" 2>&1
+check "stock: disabled user app -> reported as disabled (ok)" grep -q 'DISABLED: not active' "$G/o36"
 G_REGISTERED="com.samsung.android.lool" G_PM_PATH=/product/priv-app/DC/DC.apk live stock >"$G/o34" 2>&1
 check "stock: separate partition -> says so" grep -q 'separate partition' "$G/o34"
+
+# ---- fixup / disable-stock / restart repair / service.sh
+: > "$G/log"; G_REGISTERED="com.samsung.android.sm_cn" G_DISABLED_SEC=1 live fixup >"$G/o40" 2>&1; rc=$?
+check "fixup: disabled SecurityActivity -> re-enabled exactly once" sh -c "[ $rc = 0 ] && grep -q 're-enabled' '$G/o40' && [ \$(grep -c 'pm enable' '$G/log') = 1 ]"
+: > "$G/log"; G_REGISTERED="com.samsung.android.sm_cn" live fixup >"$G/o41" 2>&1; rc=$?
+check "fixup: already enabled -> no pm enable call (no needless state change)" sh -c "[ $rc = 0 ] && ! grep -q 'pm enable' '$G/log'"
+live fixup >"$G/o42" 2>&1; rc=$?
+check "fixup: package not registered -> rc 2, explained" sh -c "[ $rc = 2 ] && grep -q 'not registered' '$G/o42'"
+: > "$G/log"; G_REGISTERED="com.samsung.android.lool com.samsung.android.sm.devicesecurity" G_SYSTEM_PKGS="com.samsung.android.sm.devicesecurity" live disable-stock >"$G/o43" 2>&1; rc=$?
+check "disable-stock: user app disabled, undo hint printed, system app left alone" sh -c "[ $rc = 0 ] && grep -q 'pm disable-user --user 0 com.samsung.android.lool' '$G/log' && [ \$(grep -c 'pm disable-user' '$G/log') = 1 ] && grep -q 'Undo: pm enable --user 0 com.samsung.android.lool' '$G/o43' && grep -q 'system app or system-app update, not touched' '$G/o43'"
+: > "$G/log"; G_REGISTERED="com.samsung.android.lool" G_DISABLED_PKGS="com.samsung.android.lool" live disable-stock >"$G/o44" 2>&1
+check "disable-stock: already disabled -> nothing done" sh -c "grep -q 'already disabled' '$G/o44' && ! grep -q 'pm disable-user' '$G/log'"
+live disable-stock >"$G/o45" 2>&1
+check "disable-stock: nothing installed -> nothing to do, rc 0" sh -c "grep -q 'nothing to do' '$G/o45'"
+G_REGISTERED="com.sec.android.app.firewall com.samsung.android.lool" G_DISABLED_PKGS="com.samsung.android.lool" live status >"$G/o46" 2>&1
+check "status: disabled stock package is not reported as STILL ACTIVE" sh -c "grep -q 'disabled      com.samsung.android.lool' '$G/o46' && ! grep -q 'STILL ACTIVE' '$G/o46'"
+mkdir -p "$G/sys/priv-app/Firewall"; : > "$G/sys/priv-app/Firewall/Firewall.apk"
+: > "$G/log"; G_REGISTERED="com.samsung.android.sm_cn" G_DISABLED_SEC=1 live restart --yes >"$G/o47" 2>&1; rc=$?
+n=0; while [ "$n" -lt 30 ] && ! grep -q 'pm enable' "$G/log"; do sleep 0.1; n=$((n+1)); done
+check "restart --yes: starts the background repair that re-enables SecurityActivity" sh -c "[ $rc = 0 ] && grep -q 'setprop ctl.restart zygote' '$G/log' && grep -q 'pm enable' '$G/log'"
+printf '#!/bin/sh\necho 1\n' > "$G/bin/getprop"; chmod +x "$G/bin/getprop"
+rm -rf "$G/base"; : > "$G/log"
+PATH="$G/bin:$PATH" G_LOG="$G/log" SM_BASE="$G/base" SM_WAIT=4 G_REGISTERED="com.samsung.android.sm_cn" G_DISABLED_SEC=1 $BB "$REPO/module/service.sh"; rc=$?
+n=0; while [ "$n" -lt 40 ] && ! grep -q 'pm enable' "$G/log"; do sleep 0.1; n=$((n+1)); done
+check "service.sh WITHOUT debug flag still repairs SecurityActivity at boot, returns immediately" sh -c "[ $rc = 0 ] && grep -q 'pm enable --user 0 com.samsung.android.sm_cn/com.samsung.android.sm.security.ui.SecurityActivity' '$G/log'"
+check "service.sh without debug flag creates no log directory (no storage use)" test ! -e "$G/base/logs"
+check "fx_wait_registered 0 still checks once and succeeds when registered" sh -c "G_REGISTERED=com.samsung.android.sm_cn PATH='$G/bin:'\$PATH $BB -c '. $REPO/module/lib/fixup.sh; fx_wait_registered 0'"
+check "fx_wait_registered 0 times out with rc 1 when not registered" sh -c "PATH='$G/bin:'\$PATH $BB -c '. $REPO/module/lib/fixup.sh; fx_wait_registered 0'; [ \$? = 1 ]"
 
 echo "== H. package-based discovery (pm path), device-independent"
 H="$T/H"; mkdir -p "$H/stock/product/priv-app/Firewall" "$H/stock/system_ext/priv-app/Odd_Ext"; : > "$H/stock/product/priv-app/Firewall/Firewall.apk"; : > "$H/stock/system_ext/priv-app/Odd_Ext/ext.apk"
@@ -274,20 +320,32 @@ com.samsung.android.applock /data/app/~~abc/com.samsung.android.applock-xyz/base
 com.sec.android.app.firewall /product/priv-app/Firewall/Firewall.apk
 com.samsung.android.sm.devicesecurity.tcm /system_ext/priv-app/Odd_Ext/ext.apk
 MAP
-rc=$(T_PM_MAP="$H/map" install_sim H); M="$H/mod"
+rc=$(T_SYSTEM_PKGS="com.samsung.android.applock" T_PM_MAP="$H/map" install_sim H); M="$H/mod"
 check "installs" [ "$rc" = 0 ]
 check "stock Smart Manager found via pm path (unusual dir name) is hidden" test -c "$M/system/priv-app/Odd_SmartMgr"
 check "stock DeviceSecurity found via pm path is hidden" test -c "$M/system/app/Odd_DevSec"
 check "re-install over mounted module: shipped APK kept" test -f "$M/system/priv-app/SmartManagerCN/SmartManagerCN.apk"
 check "re-install over mounted module: stale leftover hidden" test -c "$M/system/priv-app/SmartManagerCN/stale.txt"
 check "store-updated app (/data/app) is not whited out" test ! -e "$M/system/app/UpdatedViaStore"
-check "/data/app path produces a visible warning naming the package and path" grep -q 'applock is a store/user UPDATE of a system app: /data/app' "$H/out.txt"
+check "/data/app path produces a visible warning naming the package and path" grep -q 'applock is a store UPDATE of a system app: /data/app' "$H/out.txt"
 check "stock app in /product is hidden via system/product/..." test -c "$M/system/product/priv-app/Firewall"
 check "stock app in /system_ext is hidden via system/system_ext/..." test -c "$M/system/system_ext/priv-app/Odd_Ext"
 check "other-partition hiding is announced with its caveat" grep -q 'separate partition' "$H/out.txt"
-check "/data/app update: explained as store/user update with the fix command" sh -c "grep -q 'UPDATE of a system app' '$H/out.txt' && grep -q 'uninstall-system-updates' '$H/out.txt'"
+check "/data/app system-app update: explained with the fix command" sh -c "grep -q 'UPDATE of a system app' '$H/out.txt' && grep -q 'uninstall-system-updates' '$H/out.txt'"
 check "unlisted package is ignored" sh -c "! grep -q 'Settings' '$H/out.txt'"
 mkdir -p "$T/H2/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/H2/stock/etc/"
+mkdir -p "$T/H3/stock/etc"; cp "$T/A/stock/etc/floating_feature.xml" "$T/H3/stock/etc/"
+cat > "$T/H3/map" <<'MAP'
+com.samsung.android.lool /data/app/~~x/com.samsung.android.lool-y/base.apk
+com.samsung.android.sm_cn /system/priv-app/SmartManagerCN/SmartManagerCN.apk
+MAP
+: > "$T/H3/pmlog"
+rc=$(T_DISABLED_SEC=1 T_PM_LOG="$T/H3/pmlog" T_PM_MAP="$T/H3/map" install_sim H3)
+check "installs" [ "$rc" = 0 ]
+check "plain user-app Device Care: explained (cannot be hidden) with disable-stock and undo" sh -c "grep -q 'normal user app' '$T/H3/out.txt' && grep -q 'disable-stock' '$T/H3/out.txt' && grep -q 'pm enable --user 0 com.samsung.android.lool' '$T/H3/out.txt'"
+check "re-install with SecurityActivity disabled: installer re-enables it" sh -c "grep -q 'has been re-enabled' '$T/H3/out.txt' && grep -q 'SecurityActivity' '$T/H3/pmlog'"
+check "installer states that the repair also runs at every boot" grep -q 'runs automatically at every boot' "$T/H3/out.txt"
+
 rc=$(install_sim H2); check "pm returns nothing at all: installs, no crash" [ "$rc" = 0 ]
 
 echo "== I. package cache + modification times at install"

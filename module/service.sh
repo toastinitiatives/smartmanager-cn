@@ -1,9 +1,27 @@
 #!/system/bin/sh
-# Optional diagnostic logging. Does nothing unless the flag file exists:
-#   adb shell su -c 'mkdir -p /data/adb/smartmanager_cn && touch /data/adb/smartmanager_cn/debug'
-# Everything runs in a background subshell, so boot is never delayed.
+# Runs at every boot (late_start), always in the background so boot is never delayed.
+#  1. Repairs persistent PackageManager state (re-enables SecurityActivity so "App protection" opens).
+#  2. Optional diagnostic logging, only when the flag file exists:
+#       adb shell su -c 'mkdir -p /data/adb/smartmanager_cn && touch /data/adb/smartmanager_cn/debug'
 MODDIR=${0%/*}
-BASE=/data/adb/smartmanager_cn
+BASE="${SM_BASE:-/data/adb/smartmanager_cn}"
+
+(
+  # shellcheck source=lib/fixup.sh
+  . "$MODDIR/lib/fixup.sh" || exit 0
+  _w=0
+  while [ "$(getprop sys.boot_completed)" != 1 ] && [ "$_w" -lt 150 ]; do sleep 2; _w=$((_w + 1)); done
+  if fx_wait_registered "${SM_WAIT:-120}"; then
+    _msg=$(fx_enable_security_if_disabled); _rc=$?
+    [ -n "$_msg" ] && {
+      /system/bin/log -t SmartManagerCN "service: $_msg (rc=$_rc)" 2>/dev/null
+      [ -d "$BASE" ] && echo "$(date '+%m-%d %H:%M:%S') service: $_msg (rc=$_rc)" >> "$BASE/module.log" 2>/dev/null
+    }
+  else
+    /system/bin/log -t SmartManagerCN "service: Smart Manager CN not registered after boot, nothing repaired" 2>/dev/null
+  fi
+) >/dev/null 2>&1 &
+
 [ -f "$BASE/debug" ] || exit 0
 
 (

@@ -5,12 +5,12 @@
 | | |
 |---|---|
 | Module | Samsung Smart Manager CN (One UI 9), id `smartmanager_cn_oneui9` |
-| Version | 1.6.2 (versionCode 10) |
+| Version | 1.7.0 (versionCode 11) |
 | Author | `MR.Moslem` |
 | Target devices | Samsung devices running One UI 9 (Android API 37+). Developed and tested on the Galaxy S25 Ultra (SM-S938B); other models are intended to work but are not verified |
 | One UI / Android | One UI 9, API level 37 (from the device report in the supplied logs). Android version string and firmware build **not independently confirmed** |
 | Requirements | Magisk, or KernelSU/APatch with a mount metamodule (Hybrid Mount or NoMount). See below |
-| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 to v1.6.2 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
+| Tested | v1.1 and v1.4.0 were tested on a device by the author (author's report, S25 Ultra). A user reported that v1.4.0 did **not** work on an SM-A366B (KernelSU + NoMount); cause not yet known, see Known issues. v1.5.0 to v1.7.0 changes are verified by host simulation only, see [TESTING.md](TESTING.md) |
 | AI usage | AI (Claude, by Anthropic) was used to help write and review the installer and uninstaller scripts, the tests and the documentation, and to analyse the supplied logs and APK manifests. It had no device access. The APKs, permission XMLs and ODEX/VDEX files are supplied firmware files, not AI-generated. The Firewall APK is a separate patched build supplied by the author |
 | Description | Systemlessly installs the Chinese (CHC) Samsung Smart Manager package set (SmartManager CN, DeviceSecurity CN, AppLock, patched Firewall), the related permission XMLs and the supplied ARM64 ODEX/VDEX for SmartManager CN. It applies the Smart Manager package-name settings through a systemless `floating_feature.xml` overlay |
 | Download / Source | Releases: https://github.com/toastinitiatives/smartmanager-cn/releases. Source: https://github.com/toastinitiatives/smartmanager-cn |
@@ -124,30 +124,25 @@ adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh resta
 
 This is a hypothesis that fits the log; it is not proven. If `status` shows the versionName matches and the mounted APK is identical to the module's, the cause is elsewhere.
 
-## Troubleshooting: "App protection" does not open (scan works, no crash)
+## "App protection" does not open (fixed automatically since 1.7.0)
 
-Your own S25 Ultra log shows what happens on that tap: Smart Manager CN starts `com.samsung.android.sm.ACTION_SECURITY` (restricted to its own package)
-and Android answers `result code=-91`, "No Activity found to handle Intent". The app catches this and only logs it, so nothing crashes and nothing opens.
-The APK does declare an enabled, exported `SecurityActivity` for that action, and the app's own code never disables it, so Android's *runtime* state
-for the package differs from the APK. Two candidates, which the log cannot tell apart:
+On an S25 Ultra the tap on "App protection" did nothing and nothing crashed: Smart Manager CN starts `com.samsung.android.sm.ACTION_SECURITY`, Android answered
+`result code=-91` ("No Activity found") because `SecurityActivity` was marked **disabled** in PackageManager's saved state (which lives in `/data` and survives module updates),
+and the app only logs that error. The APK itself declares the activity as enabled, and the app's own code never disables it. Why it was disabled is unknown.
+Confirmed by the author on that phone: re-enabling the component made "App protection" open.
 
-1. The component is marked disabled in PackageManager's saved state (a leftover from an earlier install or a debloat tool).
-2. PackageManager holds stale data for the package (different manifest than the APK on disk).
-
-Diagnose and fix (as root, after the first full start with the module active):
+Since 1.7.0 no command is needed: the installer re-enables the component when the package is already registered (updates), and `service.sh` checks it at **every boot**
+(in the background, after boot completes; it changes nothing when the component is already enabled). With temporary root and no reboot, `live_apply.sh restart --yes` starts the same repair
+by itself once Android is back. The manual commands remain for diagnosis:
 
 ```
-adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh security'          # says which case applies
-adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh enable-security'   # case 1: re-enables only SecurityActivity
-adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh clear-cache'       # case 2, then reboot or restart --yes
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh security'          # diagnose
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh fixup'             # run the repair now
 ```
 
-`enable-security` touches only that one component. Do not blanket-enable every disabled component of the package: Smart Manager disables some
-on purpose (for example the fast-wireless-charging screen until a charger is connected).
-If `security` reports that the action resolves and the tap still does nothing, tap "App protection" and send:
-`adb logcat -d | grep -E 'ACTION_SECURITY|SmIntentLauncher|ActivityNotFound|FATAL'`.
-Confirmed on an S25 Ultra (author's report): `security` listed `SecurityActivity` as disabled, `enable-security` re-enabled it, and "App protection" then opened.
-Why it was disabled in the first place is unknown. `resolve-activity` output varies between Android builds; the script prints it unfiltered.
+If `security` says the action resolves and the tap still does nothing, send: `adb logcat -d | grep -E 'ACTION_SECURITY|SmIntentLauncher|ActivityNotFound|FATAL'`.
+If it says the activity is not disabled yet does not resolve, the cause is stale PackageManager data: `live_apply.sh clear-cache`, then reboot or `restart --yes`.
+The repair only touches that one component. Do not blanket-enable every disabled component of the package: Smart Manager disables some on purpose (for example the fast-wireless-charging screen).
 
 ## Troubleshooting: Settings search / suggestions crash (`com.android.settings.intelligence`)
 
@@ -156,20 +151,24 @@ A log from an S25 Ultra shows three crashes in 25 seconds, all in Samsung's own 
 `PreIndexDataCollector: collectIndexableData() unknown Provider: com.samsung.android.lool[null]` (3 of 3; other unknown providers in the same log do not crash).
 
 The same log shows the **stock Device Care (`com.samsung.android.lool`) still active** next to Smart Manager CN (launcher entry "Device care", `FinderActivity`).
-Smart Manager CN declares the same provider names as the stock app (for example `com.samsung.android.lool.search`, `com.samsung.android.sm`, `com.samsung.android.sm.junk`),
-and Android lets only one package own a name. Settings looks up search data for the package `lool`, gets no provider (`null`), and Samsung's code then dereferences a null.
+On the author's S25 Ultra, `live_apply.sh stock` then showed that this Device Care is a **normal user app** (`/data/app/...`, version 13.8.96.0, flags without `SYSTEM`), not part of the firmware.
+A module cannot hide a user-installed app: whiteouts only hide files of the system image. It therefore runs beside Smart Manager CN, and both declare the same provider names
+(for example `com.samsung.android.lool.search`, `com.samsung.android.sm`, `com.samsung.android.sm.junk`); Android lets only one package own a name.
+Settings looks up search data for the package `lool`, gets no provider (`null`), and Samsung's code then dereferences a null.
 This is the most likely explanation; it is a hypothesis, not proven, and the null check itself is a Samsung bug that no module can patch.
 
-What helps is making sure the stock package is really gone:
+To test it, switch the user-installed Device Care off (reversible; its data is kept):
 
 ```
-adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh stock'
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh stock'            # where it lives and what it is
+adb shell su -c 'sh /data/adb/modules/smartmanager_cn_oneui9/live_apply.sh disable-stock'    # pm disable-user for user-installed copies only
+adb shell pm enable --user 0 com.samsung.android.lool                                          # undo
 ```
 
-It shows where the stock Device Care lives and what to do: a copy in `/system` should have been hidden at install (reinstall and read the installer output);
-since 1.6.2 a copy in `/system_ext`, `/product`, `/vendor` or `/odm` is hidden through `system/<partition>/...` (support depends on your root manager or metamodule, unverified);
-a store/user **update** kept in `/data` may stay active, in which case `cmd package uninstall-system-updates com.samsung.android.lool` followed by `live_apply.sh restart --yes` removes the update.
-Please send the `stock` output if the crash continues.
+`disable-stock` never touches firmware apps or updates of firmware apps (those show the `SYSTEM` flag); for such an update use `cmd package uninstall-system-updates <package>`.
+This is **not applied automatically**: it is unverified that it removes the crash, and anything that still calls the stock package by name stops working while it is disabled.
+If it fixes the crash on your phone, tell me and I will make it the default. Since 1.6.2, stock copies inside `/system_ext`, `/product`, `/vendor` or `/odm` are hidden by the installer
+(through `system/<partition>/...`; support depends on your root manager or metamodule, unverified).
 
 ## Reporting a problem on another device
 

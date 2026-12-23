@@ -1,6 +1,6 @@
 # Testing
 
-## Done (host simulation, `tests/run_tests.sh`, 103 checks)
+## Done (host simulation, `tests/run_tests.sh`, 121 checks)
 
 Run with busybox `ash` on a Linux host. The real `customize.sh`, `post-fs-data.sh` and
 `lib/floating_feature.sh` were executed against a **synthetic** firmware tree and a
@@ -14,6 +14,7 @@ Run with busybox `ash` on a Linux host. The real `customize.sh`, `post-fs-data.s
 - Boot script: generates when stock is visible, leaves files alone under an active overlay, always exits 0.
 - Static: `shellcheck`, `dash -n`, `busybox sh -n`, `xmllint` on the permission XMLs, ZIP integrity, SHA-256 of payload, no `.replace`/`.remove`/backup, Firewall holds only `Firewall.apk`, no empty dirs.
 - Package discovery with a stubbed `pm`: stock apps in unusual directories hidden, `/data/app` and other-partition paths warned about and left alone, re-install over a mounted module keeps shipped files and hides stale ones, any Samsung model installs.
+- Boot/installer repair: SecurityActivity re-enabled exactly once when disabled, no state change when already enabled, rc 2 when the package is unregistered; `service.sh` repairs without the debug flag, returns immediately and creates no log directory; `restart --yes` starts the background repair; installer re-enables on re-install and tells user apps from system-app updates; `disable-stock` touches only user-installed copies.
 - Hiding stock apps found in `/product` and `/system_ext` (module path `system/<partition>/...`), `/data/app` update explanation, `live_apply.sh stock` for each location class.
 - `live_apply.sh security` / `enable-security` with stubbed `cmd`/`pm`/`dumpsys`: resolves, disabled-component and stale-data verdicts, unregistered package, exactly one `pm enable` on SecurityActivity, unconfirmed state reported as failure.
 - `update.json` generator: valid JSON with the 4 standard keys, integer `versionCode` equal to `module.prop`, release-asset URL shape, refusal of a mismatching or missing ZIP; banner is a 1280x640 PNG inside the ZIP; `update.json` itself is not shipped in the ZIP.

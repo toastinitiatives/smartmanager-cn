@@ -1,7 +1,7 @@
 id=smartmanager_cn_oneui9
 name=Samsung Smart Manager CN (One UI 9)
-version=1.6.2
-versionCode=10
+version=1.7.0
+versionCode=11
 author=MrMoslem
 description=Systemless CHC Smart Manager CN, DeviceSecurity CN, AppLock and a patched Firewall for Samsung One UI 9.
 updateJson=https://raw.githubusercontent.com/toastinitiatives/smartmanager-cn/main/update.json
